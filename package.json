@@ -77,7 +77,7 @@
     "@types/node": "^22.0.0",
     "@types/react": "^18.3.0",
     "@types/ws": "8.18.1",
-    "esbuild": "0.25.12",
+    "esbuild": "0.28.1",
     "mermaid": "12.3.0",
     "react": "^18.3.0",
     "tsx": "^4.19.0",
