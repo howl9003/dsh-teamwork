@@ -3,7 +3,7 @@
 ## Install
 
 ```bash
-dsh plugin --profile web add github:dsh-teamwork/dsh-teamwork
+dsh plugin --profile web add github:howl9003/dsh-teamwork
 ```
 
 ## Configure
@@ -14,7 +14,7 @@ Edit `~/.dsh/profiles/web/cordis.patch.yml`:
 - id: dsh-teamwork
   name: '@dsh-teamwork/dsh-teamwork'
   config:
-    apiEndpoint: https://www.dshteamwork.com   # the default; set your own server here
+    apiEndpoint: http://localhost:3800   # fork default; point this at your own server
     autoSync: true
 ```
 

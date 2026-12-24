@@ -1,12 +1,12 @@
 {
   "name": "@dsh-teamwork/dsh-teamwork",
-  "version": "0.40.0",
+  "version": "0.40.0-howl.1",
   "description": "Shared team models, plugins and skills for DeepSeek Harness",
   "icon": "icon.svg",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dsh-teamwork/dsh-teamwork.git"
+    "url": "git+https://github.com/howl9003/dsh-teamwork.git"
   },
   "publishConfig": {
     "access": "public"
@@ -22,6 +22,7 @@
     "cordis.patch.yml",
     "LICENSE",
     "NOTICE",
+    "FORK.md",
     "README.zh-CN.md",
     "docs",
     "assets/readme/*.png",
@@ -86,23 +87,24 @@
   "packageManager": "pnpm@9.15.9",
   "pnpm": {
     "overrides": {
-      "glob": "14.0.2",
-      "minimatch": "11.0.1"
+      "glob": "14.0.9",
+      "minimatch": "11.0.22",
+      "tar": "8.2.0"
     }
   },
   "dependencies": {
     "@chainsafe/libp2p-noise": "16.1.5",
     "@deepseek-ai/schemastery": "~3.20.0",
     "@earendil-works/pi-ai": "^1.9.0",
-    "@libp2p/crypto": "5.0.15",
+    "@libp2p/crypto": "5.2.2",
     "@libp2p/logger": "5.1.21",
     "@libp2p/peer-id": "5.0.16",
     "@noble/curves": "1.9.7",
     "@noble/hashes": "1.8.0",
-    "@npmcli/arborist": "9.9.4",
+    "@npmcli/arborist": "10.0.5",
     "npm-packlist": "10.0.4",
     "qrcode-generator": "2.0.4",
-    "tar": "8.0.2",
+    "tar": "8.2.0",
     "ws": "8.23.0",
     "zod": "4.6.6"
   },
@@ -130,9 +132,9 @@
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
   },
-  "homepage": "https://www.dshteamwork.com",
+  "homepage": "https://github.com/howl9003/dsh-teamwork",
   "bugs": {
-    "url": "https://github.com/dsh-teamwork/dsh-teamwork/issues"
+    "url": "https://github.com/howl9003/dsh-teamwork/issues"
   },
   "keywords": [
     "deepseek-harness",

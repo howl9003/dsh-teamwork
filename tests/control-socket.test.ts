@@ -23,7 +23,7 @@ const route = (name: string, handle: (body: Record<string, unknown>) => unknown)
 function panel() {
   const calls: Array<[string, Record<string, unknown>]> = [];
   const record = (name: string, handle: (body: Record<string, unknown>) => unknown) => route(name, (body) => { calls.push([name, body]); return handle(body); });
-  let server = 'https://www.dshteamwork.com';
+  let server = 'https://teamwork.example.test';
   let authenticated = false;
   const phones: PanelPhone[] = [];
   const routes = [

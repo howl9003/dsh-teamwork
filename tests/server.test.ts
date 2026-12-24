@@ -4,8 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ServerChoice, serverAddress, TeamworkClient } from '../src/client.js';
+import { DEFAULT_SERVER } from '../src/index.js';
 
 describe('the server a member signs in to', () => {
+  it('defaults to loopback and never to the upstream hosted service', () => {
+    expect(DEFAULT_SERVER).toBe('http://localhost:3800');
+    expect(new URL(DEFAULT_SERVER).hostname).toBe('localhost');
+    expect(() => serverAddress('https://www.dshteamwork.com')).toThrow('upstream hosted service is disabled');
+    expect(() => serverAddress('https://dshteamwork.com.')).toThrow('upstream hosted service is disabled');
+  });
+
   it('restores the chosen dev server and snapshot offline, then stays signed out after restart', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dev-upgrade-'));
     try {
@@ -28,21 +36,21 @@ describe('the server a member signs in to', () => {
     } finally { await rm(dir, { recursive: true, force: true }); }
   });
   it('accepts https anywhere and plain http only on this machine', () => {
-    expect(serverAddress('https://dshteamwork.com/')).toBe('https://dshteamwork.com');
+    expect(serverAddress('https://teamwork.example.test/')).toBe('https://teamwork.example.test');
     expect(serverAddress(' https://teamwork.example.com/base/ ')).toBe('https://teamwork.example.com/base');
     expect(serverAddress('http://localhost:3800')).toBe('http://localhost:3800');
     expect(() => serverAddress('http://teamwork.example.com')).toThrow('https');
-    expect(() => serverAddress('https://dshteamwork.com/?x=1')).toThrow('query');
-    expect(() => serverAddress('dshteamwork.com')).toThrow('not a server address');
+    expect(() => serverAddress('https://teamwork.example.test/?x=1')).toThrow('query');
+    expect(() => serverAddress('teamwork.example.test')).toThrow('not a server address');
   });
 
   it('signs out and drops the cache when it changes, since a token belongs to one server', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'server-'));
     const request = (async (input: string | URL) => Response.json(String(input).endsWith('/auth/plugin/token')
       ? { token: 't' } : { teams: [{ teamId: 'a', teamName: 'A', role: 'member', configs: [] }] })) as typeof fetch;
-    const client = new TeamworkClient('https://dshteamwork.com', join(dir, 'cache.json'), request);
+    const client = new TeamworkClient('https://teamwork.example.test', join(dir, 'cache.json'), request);
     client.beginLogin(); await client.completeLogin('code'); await client.sync();
-    await client.setEndpoint('https://dshteamwork.com/');
+    await client.setEndpoint('https://teamwork.example.test/');
     expect(client.authenticated()).toBe(true);
     await client.setEndpoint('http://localhost:3800');
     expect(client.endpoint).toBe('http://localhost:3800');

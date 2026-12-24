@@ -906,7 +906,7 @@ export declare function offlineModel(config: TeamConfig): string | undefined;
 export declare function modelLimitProblem(config: TeamConfig): string | undefined;
 /**
  * The server the member picked in the panel. Absent, the profile's
- * `apiEndpoint` applies, which defaults to the hosted service.
+ * `apiEndpoint` applies. This fork defaults to the local self-hosted endpoint.
  */
 export declare class ServerChoice {
     readonly path: string;

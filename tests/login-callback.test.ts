@@ -46,7 +46,7 @@ describe('the sign-in code coming back on loopback', () => {
   });
 
   it('names the listener in the sign-in link', async () => {
-    const client = new TeamworkClient('https://dshteamwork.com', join(await mkdtemp(join(tmpdir(), 'login-')), 'cache.json'));
+    const client = new TeamworkClient('https://teamwork.example.test', join(await mkdtemp(join(tmpdir(), 'login-')), 'cache.json'));
     const url = new URL(client.beginLogin('http://127.0.0.1:53124/callback'));
     expect(url.searchParams.get('redirect_uri')).toBe('http://127.0.0.1:53124/callback');
     expect(url.searchParams.get('challenge')).toMatch(/^[\w-]{43}$/);

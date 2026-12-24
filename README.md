@@ -6,19 +6,22 @@
 
 **Keep using your DSH from your phone.<br>Publish your team's models, plugins and skills once; every member syncs them.**
 
+> **Unofficial hardened fork (`howl9003/dsh-teamwork`).** This fork is not affiliated with or endorsed by Shushuo Ltd.
+> It has **no default connection to the upstream hosted service**. Review [FORK.md](FORK.md) before deploying it.
+
 [![npm](https://badgen.net/npm/v/@dsh-teamwork/dsh-teamwork)](https://www.npmjs.com/package/@dsh-teamwork/dsh-teamwork)
 [![CI](https://github.com/dsh-teamwork/dsh-teamwork/actions/workflows/ci.yml/badge.svg)](https://github.com/dsh-teamwork/dsh-teamwork/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-[Self-host (open source)](https://github.com/dsh-teamwork/dsh-teamwork-platform) · [Hosted service](https://www.dshteamwork.com) · [User guide](docs/en/guide.md)
+[Fork security and deployment notes](FORK.md) · [Self-host server project](https://github.com/dsh-teamwork/dsh-teamwork-platform) · [User guide](docs/en/guide.md)
 
 English · [简体中文](README.zh-CN.md)
 
 </div>
 
 DSH Teamwork is a plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) that connects it to the
-[hosted DSH Teamwork service](https://www.dshteamwork.com), or to your team's own
-[open-source community server](https://github.com/dsh-teamwork/dsh-teamwork-platform) (Apache-2.0, `docker compose`).
+team's own [open-source community server](https://github.com/dsh-teamwork/dsh-teamwork-platform) (Apache-2.0, `docker compose`).
+This fork has no hosted upstream default: configure `apiEndpoint` for your own server.
 Once it is installed, your DSH can be reached from your phone and your browser,
 and a team publishes its configuration once for every member's DSH to sync.
 
@@ -173,8 +176,9 @@ and the distinction between submitted, published, synced and installed.
 
 ## Service and data
 
-- The default service is `https://www.dshteamwork.com`. Change it on the
-  Teamwork sign-in screen to use a [self-hosted community server](https://github.com/dsh-teamwork/dsh-teamwork-platform).
+- This fork defaults to `http://localhost:3800` and rejects upstream-hosted `dshteamwork.com` addresses. Set `apiEndpoint`
+  (or enter your address on the sign-in screen) to use your own deployment of the
+  [self-hosted community server](https://github.com/dsh-teamwork/dsh-teamwork-platform).
 - Team-model requests go through your chosen server. Provider keys stay on
   that server; prompts and model context pass through its model gateway.
 - The sign-in is kept beside the cache (`<cache>.token.json`, readable only by
@@ -193,8 +197,8 @@ paired channel protects.
 
 - [User guide](docs/en/guide.md) · [中文使用指南](docs/zh-CN/guide.md)
 - [Developer reference](docs/development.md) — build, host checks, runtime behavior and publishing.
-- [Report an issue](https://github.com/dsh-teamwork/dsh-teamwork/issues) — include DSH/plugin versions, platform, profile type and a redacted error.
-- [Teamwork service](https://www.dshteamwork.com) · [Community server](https://github.com/dsh-teamwork/dsh-teamwork-platform)
+- [Report a fork issue](https://github.com/howl9003/dsh-teamwork/issues) — include DSH/plugin versions, platform, profile type and a redacted error.
+- [Fork changes and security notes](FORK.md) · [Self-hosted server project](https://github.com/dsh-teamwork/dsh-teamwork-platform)
 
 ## License
 

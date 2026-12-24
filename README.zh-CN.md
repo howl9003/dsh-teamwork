@@ -6,18 +6,20 @@
 
 **手机上接着用你的 DSH。<br>团队的模型、插件和技能，一次发布、全员同步。**
 
+> **非官方安全加固分叉（`howl9003/dsh-teamwork`）。** 本分叉与 Shushuo Ltd 无从属或认可关系，
+> 默认不连接上游托管服务。部署前请阅读 [FORK.md](FORK.md)。
+
 [![npm](https://badgen.net/npm/v/@dsh-teamwork/dsh-teamwork)](https://www.npmjs.com/package/@dsh-teamwork/dsh-teamwork)
 [![CI](https://github.com/dsh-teamwork/dsh-teamwork/actions/workflows/ci.yml/badge.svg)](https://github.com/dsh-teamwork/dsh-teamwork/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-[开源自建](https://github.com/dsh-teamwork/dsh-teamwork-platform) · [托管服务](https://www.dshteamwork.com) · [使用指南](docs/zh-CN/guide.md)
+[分叉安全与部署说明](FORK.md) · [开源自建服务器项目](https://github.com/dsh-teamwork/dsh-teamwork-platform) · [使用指南](docs/zh-CN/guide.md)
 
 [English](README.md) · 简体中文
 
 </div>
 
-DSH Teamwork 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的一个插件，连接
-[DSH Teamwork 托管服务](https://www.dshteamwork.com)，或团队用 `docker compose` 自建的[开源社区版服务器](https://github.com/dsh-teamwork/dsh-teamwork-platform)（Apache-2.0）。
+DSH Teamwork 是 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的一个插件，连接团队用 `docker compose` 自建的[开源社区版服务器](https://github.com/dsh-teamwork/dsh-teamwork-platform)（Apache-2.0）。本分叉不设上游托管服务默认地址，请将 `apiEndpoint` 配置为你自己的服务器。
 装上以后，你的 DSH 能在手机和浏览器上接着用；团队配置发布一次，成员同步到各自的 DSH。
 
 ![成员在桌面、终端、手机和网页上的 DSH 都接到 Teamwork，再接到各家模型](https://raw.githubusercontent.com/dsh-teamwork/dsh-teamwork/main/assets/readme/overview.zh-CN.gif)
@@ -119,7 +121,7 @@ CI 使用 Linux 和 pnpm 9.15.9。其他宿主、包管理器组合仍遵循各�
 
 ## 服务与数据
 
-- 默认连接 `https://www.dshteamwork.com`。可在 Teamwork 登录页切换到[自建社区版服务器](https://github.com/dsh-teamwork/dsh-teamwork-platform)。
+- 本分叉默认连接 `http://localhost:3800`，并拒绝连接上游托管的 `dshteamwork.com` 地址。请设置 `apiEndpoint`（或在登录页填写地址）以使用你部署的[自建社区版服务器](https://github.com/dsh-teamwork/dsh-teamwork-platform)。
 - 团队模型请求经过所选服务器。供应商密钥保留在服务端；提示词和模型上下文经过其模型网关。
 - 登录状态保存在缓存旁的 `<cache>.token.json`（仅本人可读），重启 DSH 后无需重新登录。连续 30 天未使用会失效，在 Teamwork 面板中退出（或运行 `teamwork dsh logout`）会同时在服务端撤销。配置缓存不能代替登录。
 - 设备连接需要在线的 web／桌面宿主，手机还需要匹配的 App。配对允许访问账号在这台 DSH 上有权限的个人与各团队会话。
@@ -130,8 +132,8 @@ CI 使用 Linux 和 pnpm 9.15.9。其他宿主、包管理器组合仍遵循各�
 
 - [中文使用指南](docs/zh-CN/guide.md) · [English guide](docs/en/guide.md)
 - [开发参考](docs/development.md)（英文）：构建、真实宿主检查、运行机制及发布。
-- [提交问题](https://github.com/dsh-teamwork/dsh-teamwork/issues)：附上 DSH／插件版本、系统、profile 类型及脱敏错误。
-- [Teamwork 服务](https://www.dshteamwork.com) · [社区版服务器](https://github.com/dsh-teamwork/dsh-teamwork-platform)
+- [提交分叉问题](https://github.com/howl9003/dsh-teamwork/issues)：附上 DSH／插件版本、系统、profile 类型及脱敏错误。
+- [分叉变更与安全说明](FORK.md) · [自建服务器项目](https://github.com/dsh-teamwork/dsh-teamwork-platform)
 
 ## 许可证
 

@@ -13,8 +13,11 @@ export interface Config {
         args: string[];
     }>;
 }
-/** The hosted service. A member can pick another server in the panel; the profile's `apiEndpoint` sets the default. */
-export declare const DEFAULT_SERVER = "https://www.dshteamwork.com";
+/**
+ * Fork default: a local self-hosted server. This fork has no hosted upstream destination;
+ * set `apiEndpoint` explicitly to your own deployment, or pick it on the sign-in screen.
+ */
+export declare const DEFAULT_SERVER = "http://localhost:3800";
 export declare const Config: z<Config>;
 export declare function apply(ctx: Context, config: Config): Promise<void>;
 //# sourceMappingURL=index.d.ts.map

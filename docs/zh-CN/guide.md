@@ -169,7 +169,7 @@ agent 用 `teamwork_knowledge` 工具修改文档（正文引用的新图片或�
 
 ## 配置
 
-默认服务器为 `https://www.dshteamwork.com`，可在登录页改为自建服务。除本机回环地址外须使用 HTTPS。切换服务器会退出登录并清除旧服务器的团队资源。
+本分叉的默认服务器为 `http://localhost:3800`，并拒绝上游托管的 `dshteamwork.com` 地址。请在登录页填写自己的服务器，或设置 `apiEndpoint`。除本机回环地址外须使用 HTTPS。切换服务器会退出登录并清除旧服务器的团队资源。
 
 插件把登录状态、团队缓存和设备 PIN 保存在 DSH home（`$DSH_HOME`，否则 `~/.dsh`）下的 `dsh-teamwork/` 中，与从哪个目录启动 DSH 无关。
 

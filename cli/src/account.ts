@@ -12,7 +12,11 @@ import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import { parseTeamJSON } from '../../src/team-json.js';
 
-export const DEFAULT_SERVER = 'https://www.dshteamwork.com';
+/** Fork default: no upstream-hosted destination. Point `--server` or `DSH_TEAMWORK_SERVER` at your deployment. */
+export const DEFAULT_SERVER = 'http://localhost:3800';
+
+/** Upstream-hosted domains deliberately disabled in this local-first fork. */
+const UPSTREAM_HOSTED_HOSTS = new Set(['dshteamwork.com', 'www.dshteamwork.com']);
 
 /** Where the CLI keeps its files: `$DSH_TEAMWORK_HOME`, else `dsh-teamwork` in the XDG configuration directory. */
 export function cliHome(env: NodeJS.ProcessEnv = process.env) {
@@ -26,6 +30,7 @@ export function serverAddress(input: string) {
   try { url = new URL(input.trim()); } catch { throw new CliError(`Not a server address: ${input}`); }
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) throw new CliError('The server must use https (or http on this machine).');
+  if (UPSTREAM_HOSTED_HOSTS.has(url.hostname.toLowerCase().replace(/\.$/, ''))) throw new CliError('The upstream hosted service is disabled in this fork. Use your own self-hosted server.');
   if (url.search || url.hash || url.username || url.password) throw new CliError('Give the server address alone, without a query or credentials.');
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 }

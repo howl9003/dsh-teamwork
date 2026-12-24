@@ -1,11 +1,11 @@
 {
   "name": "@dsh-teamwork/cli",
-  "version": "0.40.0",
+  "version": "0.40.0-howl.1",
   "description": "The Teamwork CLI: a coding agent's way into its DSH Teamwork team's knowledge, artifacts and models",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/dsh-teamwork/dsh-teamwork.git",
+    "url": "git+https://github.com/howl9003/dsh-teamwork.git",
     "directory": "cli"
   },
   "publishConfig": {
@@ -26,5 +26,5 @@
     "build": "node build.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
-  "homepage": "https://www.dshteamwork.com"
+  "homepage": "https://github.com/howl9003/dsh-teamwork"
 }

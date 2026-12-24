@@ -73,6 +73,8 @@ export const findConfig = (snapshot: Snapshot | undefined, id: string) => allCon
 export const teamModel = (snapshot: Snapshot | undefined, teamId: string, modelId: string) =>
   snapshot?.teams.find(team => team.teamId === teamId)?.configs.find((c): c is Extract<TeamConfig, { kind: 'model' }> => c.kind === 'model' && c.modelId === modelId);
 export const teamOf = (snapshot: Snapshot | undefined, configId: string) => snapshot?.teams.find(team => team.configs.some(c => c.id === configId));
+/** Upstream-hosted domains deliberately disabled in this local-first fork. */
+const UPSTREAM_HOSTED_HOSTS = new Set(['dshteamwork.com', 'www.dshteamwork.com']);
 /**
  * A server address as the plugin stores and calls it: https anywhere, plain http only on
  * this machine, no query or fragment, no trailing slash. Throws a message for the member.
@@ -82,6 +84,7 @@ export function serverAddress(input: string) {
   try { url = new URL(input.trim()); } catch { throw new Error(say('server.invalid')); }
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) throw new Error(say('server.https'));
+  if (UPSTREAM_HOSTED_HOSTS.has(url.hostname.toLowerCase().replace(/\.$/, ''))) throw new Error('The upstream hosted service is disabled in this fork. Use your own self-hosted server.');
   if (url.search || url.hash || url.username || url.password) throw new Error(say('server.extra'));
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 }
@@ -886,7 +889,7 @@ function failure(body: { error?: unknown; issues?: unknown }) {
 
 /**
  * The server the member picked in the panel. Absent, the profile's
- * `apiEndpoint` applies, which defaults to the hosted service.
+ * `apiEndpoint` applies. This fork defaults to the local self-hosted endpoint.
  */
 export class ServerChoice {
   constructor(readonly path: string) {}

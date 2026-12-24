@@ -1,5 +1,5 @@
-# apiEndpoint defaults to the hosted service, https://www.dshteamwork.com. Set it here for a
-# self-hosted team, or pick another server in the Teamwork panel.
+# This fork never defaults to an upstream hosted service. Set apiEndpoint to your own
+# self-hosted server, or enter it on the sign-in screen.
 - insert:
     - id: dsh-teamwork
       name: '@dsh-teamwork/dsh-teamwork'

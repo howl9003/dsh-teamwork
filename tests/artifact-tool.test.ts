@@ -69,7 +69,7 @@ test('an opened artifact is written into a new or empty folder of the workspace,
 });
 
 test('a published artifact links to the console route that opens it', () => {
-  expect(artifactUrl('https://www.dshteamwork.com', 'team_1', '8Ina8H_vD15J66EjAybnS')).toBe('https://www.dshteamwork.com/teams/team_1/artifacts/8Ina8H_vD15J66EjAybnS');
+  expect(artifactUrl('https://teamwork.example.test', 'team_1', '8Ina8H_vD15J66EjAybnS')).toBe('https://teamwork.example.test/teams/team_1/artifacts/8Ina8H_vD15J66EjAybnS');
 });
 
 test('a listed page names what open and update take, and how to continue', () => {

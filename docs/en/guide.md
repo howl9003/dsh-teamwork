@@ -457,9 +457,9 @@ server on their next request.
 
 ## Configuration
 
-The default server is `https://www.dshteamwork.com`. Change it on the sign-in
-screen to a self-hosted server. HTTPS is required except on loopback. Changing
-servers signs you out and clears the previous server's team resources.
+This fork's default server is `http://localhost:3800`; it rejects upstream-hosted `dshteamwork.com` addresses.
+Enter your own server on the sign-in screen or set `apiEndpoint`. HTTPS is required except on loopback.
+Changing servers signs you out and clears the previous server's team resources.
 
 The plugin keeps its sign-in, team cache and device PIN in `dsh-teamwork/` in the DSH home
 (`$DSH_HOME`, else `~/.dsh`), wherever DSH was started.

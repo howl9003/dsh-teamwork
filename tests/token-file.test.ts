@@ -62,7 +62,7 @@ describe('a token the host provides in a file', () => {
       auth.push(new Headers(init?.headers).get('authorization'));
       return Response.json({ teams: [{ teamId: 'a', teamName: 'A', role: 'member', configs: [] }] });
     }) as typeof fetch;
-    const client = new TeamworkClient('https://dshteamwork.com', cache, request);
+    const client = new TeamworkClient('https://teamwork.example.test', cache, request);
     const start = client.sessionRevision();
     await client.useToken('t1');
     expect(client.authenticated()).toBe(true);

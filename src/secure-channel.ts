@@ -106,8 +106,13 @@ export async function deviceIdentity(seed: string): Promise<Identity> {
   const bytes = unbase64(seed);
   if (bytes.length !== 32) throw new Error('invalid_identity');
   // Import the complete Ed25519 key: recent Node versions reject JWKs with an empty public key.
-  const privateKey = privateKeyFromRaw(join(bytes, ed25519.getPublicKey(bytes)));
-  return { privateKey, publicKey: base64(publicKeyToProtobuf(privateKey.publicKey)) };
+  // Patched @libp2p/crypto returns the interface-3 key shape; pinned Noise 16 types its components with interface 2.
+  // The runtime representation is the same Ed25519 key, exercised by the cross-interface secure-channel tests.
+  const privateKey = privateKeyFromRaw(join(bytes, ed25519.getPublicKey(bytes))) as unknown as NoiseComponents['privateKey'];
+  return {
+    privateKey,
+    publicKey: base64(publicKeyToProtobuf(privateKey.publicKey as unknown as Parameters<typeof publicKeyToProtobuf>[0])),
+  };
 }
 export function newChannelId(random: RandomBytes) {
   return base64(random(16)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -346,7 +351,8 @@ export class SecureChannel {
       },
     };
     const settings = {
-      remotePeer: peerIdFromPublicKey(publicKeyFromProtobuf(unbase64(expectedKey ?? remote.key))),
+      // peer-id 5's declaration expects interface-2 keys; crypto 5.2.2 returns the runtime-compatible interface-3 key.
+      remotePeer: peerIdFromPublicKey(publicKeyFromProtobuf(unbase64(expectedKey ?? remote.key)) as unknown as Parameters<typeof peerIdFromPublicKey>[0]),
       signal: this.abort.signal,
       skipStreamMuxerNegotiation: true,
     };

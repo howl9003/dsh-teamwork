@@ -36,7 +36,7 @@ test('startup restores a saved non-default server without signing out its kept t
     await writeFile(tokenPath, JSON.stringify({ server: 'http://localhost:3800', token: 'kept-token' }), { mode: 0o600 });
     await writeFile(join(dir, 'cache.server.json'), JSON.stringify({ server: 'http://localhost:3800' }));
 
-    await apply(ctx, { apiEndpoint: 'https://www.dshteamwork.com', cachePath, autoSync: false });
+    await apply(ctx, { apiEndpoint: 'https://teamwork.example.test', cachePath, autoSync: false });
 
     expect(services.dshTeamwork.status()).toMatchObject({ authenticated: true });
     expect(services.dshTeamwork.list()).toEqual({ teams: [] });
@@ -60,7 +60,7 @@ test('only the task command is registered and a vanished folder stops scheduler 
   ctx.sessionProjections.register = async () => ({ stateOf: () => ({ outcome: 'error' }), dispose() {} });
   ctx.inject = (names: string[], fn: (ctx: unknown) => void) => { if (names[0] === 'commands') fn(ctx); };
   try {
-    await apply(ctx, { apiEndpoint: 'https://www.dshteamwork.com', cachePath, autoSync: false });
+    await apply(ctx, { apiEndpoint: 'https://teamwork.example.test', cachePath, autoSync: false });
     await expect(services['schedule/resolve-agent'](agent.id, activate)).rejects.toThrow('workspace is unavailable');
     expect(activate).not.toHaveBeenCalled();
     expect(commands).toEqual(['teamwork']);
