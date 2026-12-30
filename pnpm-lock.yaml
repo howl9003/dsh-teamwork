@@ -7,7 +7,7 @@ settings:
 overrides:
   glob: 14.0.9
   minimatch: 11.0.22
-  tar: 8.2.0
+  tar: 8.2.2
 
 importers:
 
@@ -47,8 +47,8 @@ importers:
         specifier: 2.0.4
         version: 2.0.4
       tar:
-        specifier: 8.2.0
-        version: 8.2.0
+        specifier: 8.2.2
+        version: 8.2.2
       ws:
         specifier: 8.23.0
         version: 8.23.0
@@ -1489,8 +1489,8 @@ packages:
   '@lezer/highlight@1.2.5':
     resolution: {integrity: sha512-O1GMVKgtf5YspFaRzpmqkVgMtIk2HG9uMAbH6wdAIdNh3TVzCsch/+cRi+6l2//UGDKe6NB9BW3cvuR5ezMQ0w==}
 
-  '@lezer/lr@1.4.13':
-    resolution: {integrity: sha512-Ez6qF9rXdnR/7hTcA6kHq1uTcPV+17hyUFjiHBVYNi0a81TgbkC0SwiNvxcuUMkvX7phuhTHo+QAXh9L2kjGdg==}
+  '@lezer/lr@1.4.14':
+    resolution: {integrity: sha512-f1RBJ41YrcpBXZZyQ29T47mF0QiMlkyPzmAfjejqBIl4pbtsF2lXMVcxI6KR4JjDvT4Jn3Jl2KlQECP74L8r3Q==}
 
   '@libp2p/crypto@5.2.2':
     resolution: {integrity: sha512-eRXv0OvzU0pYKKLPsD7hDicnH2cGI3brt5Asj7kkHpiOUF203na/W74G+CIflBooVPzP4SvCI0ut33DiPUA3rA==}
@@ -4338,8 +4338,8 @@ packages:
   tailwind-merge@3.7.3:
     resolution: {integrity: sha512-mso1nJGehpi+6B8vjy21KqSBRiH07O2gTohSaf7TjbNTYRtT8CHqKJ+6IykDEhfE8e1UpKX7Cx5WjL3QI7jbrQ==}
 
-  tar@8.2.0:
-    resolution: {integrity: sha512-vxGfN5kBxjZVoLlDE+kbbPdhK1rwJNuY4mnltxJwXEaaxm4lxL6NfAmPdZtfPfSFnzfx61PRypIhthZrjI+U8g==}
+  tar@8.2.2:
+    resolution: {integrity: sha512-SD0n5qq4mQyn/g6I2TpxzUPzMiCquZOH2E6dRmJ/E9PfV6XFz9Al2lKnGjFIBEVG69k8xnkBCmw+RmD1y7M90w==}
     engines: {node: '>=22'}
 
   tinybench@2.9.0:
@@ -4945,7 +4945,7 @@ snapshots:
       '@codemirror/view': 6.44.3
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
-      '@lezer/lr': 1.4.13
+      '@lezer/lr': 1.4.14
       style-mod: 4.1.5
 
   '@codemirror/state@6.7.6':
@@ -5931,7 +5931,7 @@ snapshots:
     dependencies:
       '@lezer/common': 1.5.7
 
-  '@lezer/lr@1.4.13':
+  '@lezer/lr@1.4.14':
     dependencies:
       '@lezer/common': 1.5.7
 
@@ -9007,7 +9007,7 @@ snapshots:
       nopt: 10.0.1
       proc-log: 7.0.0
       semver: 7.8.6
-      tar: 8.2.0
+      tar: 8.2.2
       tinyglobby: 0.2.17
       undici: 8.12.4
       which: 7.0.0
@@ -9119,7 +9119,7 @@ snapshots:
       proc-log: 7.0.0
       sigstore: 5.0.3
       ssri: 14.0.0
-      tar: 8.2.0
+      tar: 8.2.2
     transitivePeerDependencies:
       - kerberos
       - supports-color
@@ -9598,7 +9598,7 @@ snapshots:
 
   tailwind-merge@3.7.3: {}
 
-  tar@8.2.0: {}
+  tar@8.2.2: {}
 
   tinybench@2.9.0: {}
 
