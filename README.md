@@ -4,7 +4,11 @@
 
 # DSH Teamwork
 
-**Keep using your DSH from your phone.<br>Publish your team's models, plugins and skills once; every member syncs them.**
+**From your own DSH to an AI workspace for your whole team.**
+
+Get the full experience of a commercial AI product with the freedom and control of open source.
+
+**Choose your models. Control your data. Keep the work with your team.**
 
 > **Unofficial hardened fork (`howl9003/dsh-teamwork`).** This fork is not affiliated with or endorsed by Shushuo Ltd.
 > It has **no default connection to the upstream hosted service**. Review [FORK.md](FORK.md) before deploying it.
@@ -19,11 +23,9 @@ English · [简体中文](README.zh-CN.md)
 
 </div>
 
-DSH Teamwork is a plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) that connects it to the
-team's own [open-source community server](https://github.com/dsh-teamwork/dsh-teamwork-platform) (Apache-2.0, `docker compose`).
-This fork has no hosted upstream default: configure `apiEndpoint` for your own server.
-Once it is installed, your DSH can be reached from your phone and your browser,
-and a team publishes its configuration once for every member's DSH to sync.
+DSH Teamwork builds on the DeepSeek Harness (DSH) ecosystem. Start on your desktop or in the terminal, follow up from a browser or phone, and share a report with teammates for review. Your team chooses the models, manages access and budgets, and can run the open-source community server on its own infrastructure.
+
+This repository contains the [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) plugin. This hardened fork has no default connection to the upstream hosted service: configure `apiEndpoint` for your own server. Deploy the [open-source community server](https://github.com/dsh-teamwork/dsh-teamwork-platform) (Apache-2.0) with `docker compose`.
 
 ![Members on desktop, terminal, phone and web reach Teamwork, and Teamwork reaches the model providers](https://raw.githubusercontent.com/dsh-teamwork/dsh-teamwork/main/assets/readme/overview.en.gif)
 

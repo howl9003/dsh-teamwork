@@ -1,4 +1,4 @@
-import { AskActions, referenceTitle } from './common.js';
+import { AskActions, HeaderSearch, referenceTitle } from './common.js';
 /**
  * The browsed team's knowledge in the panel, laid out as the web console's Knowledge screen (platform
  * apps/web/src/pages/team/knowledge): with a space, landing directly on the first one's search, recent documents and
@@ -343,10 +343,11 @@ function SpaceSettingsPage({ ctx, id }: { ctx: Ctx; id: string }) {
 }
 
 /** The pages' common head: a title, a line under it, and the console's page for it. */
-function Head({ title, note, link }: { title?: ReactNode; note?: ReactNode; link?: string }) {
+function Head({ title, note, link, children }: { title?: ReactNode; note?: ReactNode; link?: string; children?: ReactNode }) {
   const t = useT();
   return <div className="twui-kb-head">
     <div>{title && <h2>{title}</h2>}{note && <p className="twui-muted">{note}</p>}</div>
+    {children}
     {link && <Button size="sm" variant="ghost" trailingIcon="external" onClick={() => open(link)}>{t('knowledge.console')}</Button>}
   </div>;
 }
@@ -492,28 +493,39 @@ function activityLine(t: Translate, a: Activity) {
   return ACTIVITY.includes(key) ? t(`kb.activity.${key}` as PanelMessage, values) : t('kb.activity.other', { action: a.action });
 }
 
-/** The platform's search over every document the member reads, a moment after they stop typing. */
-function SearchResults({ ctx, query, spaceId = '' }: { ctx: Ctx; query: string; spaceId?: string }) {
+// Search is team-wide. Skip pages containing only other spaces before offering “more”.
+async function spaceHits(team: string, q: string, spaceId: string, signal: AbortSignal, before?: string) {
+  for (;;) {
+    const page = await api.searchKnowledge(team, q, before);
+    signal.throwIfAborted();
+    const results = page.results.filter(f => f.spaceId === spaceId);
+    if (results.length || !page.next) return { ...page, results };
+    before = page.next;
+  }
+}
+
+function SearchResults({ ctx, query, spaceId }: { ctx: Ctx; query: string; spaceId: string }) {
   const t = useT();
   const q = query.trim();
   const [found, setFound] = useState<SearchPage | null>();
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const search = useRef<AbortController | null>(null);
   useEffect(() => {
-    let live = true;
+    const controller = search.current = new AbortController();
     const timer = setTimeout(() => {
-      api.searchKnowledge(ctx.team, q).then(
-        got => { if (live) setFound(got); },
-        () => { if (live) setFound(null); },
+      spaceHits(ctx.team, q, spaceId, controller.signal).then(
+        got => setFound(got),
+        () => { if (!controller.signal.aborted) setFound(null); },
       );
     }, 250);
-    return () => { live = false; clearTimeout(timer); };
-  }, [ctx.team, q]);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [ctx.team, q, spaceId]);
   const more = async () => {
-    if (!found?.next || loading) return;
+    if (!found?.next || loading || !search.current) return;
     setLoading(true); setFailed(false);
     try {
-      const page = await api.searchKnowledge(ctx.team, q, found.next);
+      const page = await spaceHits(ctx.team, q, spaceId, search.current.signal, found.next);
       setFound({ ...page, results: [...found.results, ...page.results] });
     } catch { setFailed(true); }
     finally { setLoading(false); }
@@ -522,7 +534,7 @@ function SearchResults({ ctx, query, spaceId = '' }: { ctx: Ctx; query: string; 
   const icons = new Map(ctx.tree.spaces.flatMap(s => s.documents.map(d => [d.id, d.icon] as const)));
   if (found === undefined) return <RowsSkeleton count={2} />;
   if (found === null) return <p className="twui-muted" role="status">{t('knowledge.searchFailed')}</p>;
-  const results = found.results.filter(f => !spaceId || f.spaceId === spaceId);
+  const results = found.results;
   if (!results.length && !found.next) return <p className="twui-muted" role="status">{t('knowledge.noHits')}</p>;
   return <>{!!results.length && <ul className="twui-home-table twui-kb-table" aria-label={t('knowledge.hits', { count: results.length })}>
     {results.map(f => <li key={f.id}><EntityRow media={<KnowledgeGlyph icon={icons.get(f.id) ?? ''} />} title={f.title}
@@ -532,7 +544,7 @@ function SearchResults({ ctx, query, spaceId = '' }: { ctx: Ctx; query: string; 
       time={ago(t, f.updatedAt)} /></li>)}
   </ul>}
   {failed && <p className="twui-muted" role="alert">{t('knowledge.searchFailed')}</p>}
-  {found.next && <div className="twui-artifact-more"><Button size="sm" variant="secondary" busy={loading} onClick={() => void more()}>{t('artifacts.more')}</Button></div>}
+  {found.next && <div className="twui-artifact-more"><Button size="sm" variant="ghost" busy={loading} onClick={() => void more()}>{t('artifacts.more')}</Button></div>}
   </>;
 }
 
@@ -572,21 +584,21 @@ function SpacePage({ ctx, id, headerActionsTarget }: { ctx: Ctx; id: string; hea
       {mentions > 0 && <button type="button" className="twui-link" onClick={() => ctx.go({ kind: 'mentions' })}>{t('kb.newMentions', { count: mentions })}</button>}
       {!!edits.count && <span ref={edits.ref}>{t('kb.newEdits', { count: edits.count })}</span>}
     </div>}
-    <AskActions reference={t('agent.space', { name: referenceTitle(space.name), id })} actions={['find']} />
     {space.description && <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{space.description}</p>}
-    {space.canEdit && <Portal into={headerActionsTarget}>
-      <Button title={t('kb.manage.newDocument')} aria-label={t('kb.manage.newDocument')} size="sm" variant="secondary" icon="filePlus" onClick={() => setMaking('document')}><span className="twui-action-label">{t('kb.manage.newDocument')}</span></Button>
+    <Portal into={headerActionsTarget}>
+      <HeaderSearch value={query} onChange={setQuery} label={t('kb.searchSpace', { space: space.name })} />
+      {space.canEdit && <>
+      <Button title={t('kb.manage.newDocument')} aria-label={t('kb.manage.newDocument')} size="sm" variant="ghost" icon="filePlus" onClick={() => setMaking('document')}><span className="twui-action-label">{t('kb.manage.newDocument')}</span></Button>
       <Button title={t('kb.manage.newFolder')} aria-label={t('kb.manage.newFolder')} size="sm" variant="ghost" icon="folderPlus" onClick={() => setMaking('folder')}><span className="twui-action-label">{t('kb.manage.newFolder')}</span></Button>
       {space.canManage && <Button title={t('kb.manage.settings')} aria-label={t('kb.manage.settings')} size="sm" variant="ghost" icon="settings" onClick={() => ctx.go({ kind: 'spaceSettings', id: space.id })}><span className="twui-action-label">{t('kb.manage.settings')}</span></Button>}
-    </Portal>}
-    {!!recent.length && <Input type="search" icon="search" value={query} onChange={event => setQuery(event.target.value)}
-      placeholder={t('kb.searchSpace', { space: space.name })} aria-label={t('kb.searchSpace', { space: space.name })} />}
-    {!recent.length ? (space.canEdit
+      </>}
+    </Portal>
+    {query.trim() ? <SearchResults key={`${ctx.team}:${space.id}:${query.trim()}`} ctx={ctx} query={query} spaceId={space.id} />
+    : !recent.length ? (space.canEdit
       ? kui === undefined ? <DocumentSkeleton />
         : kui ? <kui.Starter locale={t.locale === 'zh-CN' ? 'zh-CN' : 'en'} space={space.name} busy={busy === 'start'} onStart={start} />
         : <p className="twui-muted">{t('kb.spaceEmpty')}</p>
       : <p className="twui-muted">{t('kb.spaceEmpty')}</p>)
-    : query.trim() ? <SearchResults key={`${ctx.team}:${space.id}:${query.trim()}`} ctx={ctx} query={query} spaceId={space.id} />
     : <div className="twui-kb-home">
       <SpaceDocuments ctx={ctx} space={space} />
       <Waiting ctx={ctx} spaceId={space.id} pending={ctx.pending.filter(p => p.spaceId === space.id)}
@@ -797,18 +809,18 @@ function DocumentPage({ loopBack, ctx, view }: { loopBack?: ReactNode; ctx: Ctx;
       {view.version && <span className="twui-kb-version twui-subtle">{t('kb.versionN', { n: view.version })}</span>}
       {doc?.archived && <Badge outline>{t('artifacts.deletedTab')}</Badge>}
       {doc && !doc.canEdit && <Badge outline>{t('kb.readOnly')}</Badge>}
-      <div className="twui-kb-doc-actions">
+      <div className="twui-kb-doc-actions twui-detail-tools">
         {editingNow === 'edit' && <span ref={setSlot} className="twui-kb-slot" />}
         {view.version && <Button title={t('kb.backToLatest')} aria-label={t('kb.backToLatest')} size="sm" variant="ghost" icon="arrowLeft" onClick={() => set({ version: undefined })}><span className="twui-action-label">{t('kb.backToLatest')}</span></Button>}
         {latestShown && reading && kui && doc && !doc.archived && !doc.canEdit &&
-          <Button title={t('kb.edit.suggest')} aria-label={t('kb.edit.suggest')} size="sm" variant="secondary" icon="pullRequest" onClick={() => setEditing('propose')}><span className="twui-action-label">{t('kb.edit.suggest')}</span></Button>}
+          <Button title={t('kb.edit.suggest')} aria-label={t('kb.edit.suggest')} size="sm" variant="ghost" icon="pullRequest" onClick={() => setEditing('propose')}><span className="twui-action-label">{t('kb.edit.suggest')}</span></Button>}
         {tab === 'history' && <Button title={t('artifacts.stopCompare')} aria-label={t('artifacts.stopCompare')} size="sm" variant="ghost" icon="columns" onClick={() => selectVersion()}><span className="twui-action-label">{t('artifacts.stopCompare')}</span></Button>}
         {hasDetails && <Button size="sm" variant="ghost" icon={rail ? 'panelRightClose' : 'panelRightOpen'} aria-pressed={rail}
           aria-label={t(rail ? 'kb.hideDetails' : 'kb.showDetails')} title={t(rail ? 'kb.hideDetails' : 'kb.showDetails')} onClick={() => setDetails(!rail)} />}
         <ActionMenu label={t('kb.more')} items={more} />
       </div>
     </header>
-    {doc && shownVersion && tab === 'read' && <AskActions reference={t('agent.document', { title: referenceTitle(title), citation: `knowledge:${view.id}@${shownVersion}` })} actions={['summary', 'steps']} />}
+    {doc && shownVersion && tab === 'read' && <AskActions reference={t('agent.document', { title: referenceTitle(title), citation: `knowledge:${view.id}@${shownVersion}` })} action="summary" />}
     <div className="twui-kb-workspace" data-rail={rail ? '' : undefined}>
     <div className="twui-kb-content" ref={setScroller}>
     {latestShown && !!waiting.length && <div className="twui-kb-notice" role="status">
@@ -872,7 +884,7 @@ function DocumentPage({ loopBack, ctx, view }: { loopBack?: ReactNode; ctx: Ctx;
       <MoveDocument space={space} folderId={doc.folderId} busy={busy === 'move'}
         onMove={folderId => void act('move', () => api.team('PATCH', path, { body: { folderId } }).then(() => { setMoving(false); reload(); ctx.reloadTree(); }), t('kb.manage.moved'))} />
     </Confirm>}
-    {deleting && <Confirm tone="warning" title={t('kb.manage.purgeTitle', { title })} description={t('kb.manage.purgeNote')}
+    {deleting && <Confirm tone="warning" confirmDanger title={t('kb.manage.purgeTitle', { title })} description={t('kb.manage.purgeNote')}
       confirmLabel={t('kb.manage.purge')} cancelLabel={t('common.cancel')} busy={busy === 'delete'}
       onConfirm={() => void act('delete', () => api.team('DELETE', `${path}/permanent`, {query: {revision: deleting.revision ?? ''}}), t('kb.manage.purged', {title})).then(ok => {
         setDeleting(undefined);
@@ -991,8 +1003,8 @@ function ProposalDetailView({ ctx, id }: { ctx: Ctx; id: string }) {
         <div className="twui-kb-meta"><ProposalBadges p={p} /><span className="twui-subtle">{[t('kb.onVersion', { n: p.baseVersion }), ago(t, p.createdAt)].join(' · ')}</span></div>
       </div>
       <div className="twui-kb-editbar-actions">
-        {pending && mine && <Button size="sm" variant="ghost" icon="restore" busy={busy === 'withdraw'} disabled={!!busy} onClick={() => void decide('withdraw', 'kb.decide.withdrawn')}>{t('kb.decide.withdraw')}</Button>}
-        {pending && p.canDecide && <Button size="sm" variant="secondary" icon="close" disabled={!!busy} onClick={() => setDeclining(true)}>{t('kb.decide.decline')}</Button>}
+        {pending && mine && <Button size="sm" variant="danger" busy={busy === 'withdraw'} disabled={!!busy} onClick={() => void decide('withdraw', 'kb.decide.withdrawn')}>{t('kb.decide.withdraw')}</Button>}
+        {pending && p.canDecide && <Button size="sm" variant="ghost" icon="close" disabled={!!busy} onClick={() => setDeclining(true)}>{t('kb.decide.decline')}</Button>}
         {pending && p.canDecide && <Button size="sm" variant="primary" icon="check" busy={busy === 'accept'} disabled={!!busy || p.stale} onClick={() => void decide('accept', 'kb.decide.accepted')}>{t('kb.decide.accept')}</Button>}
         <ActionMenu label={t('kb.more')} items={consoleLink ? [{ label: t('knowledge.console'), icon: 'external', onSelect: () => open(consoleLink) }] : []} />
       </div>
@@ -1071,10 +1083,11 @@ function DeletedList({ ctx, spaceId }: { ctx: Ctx; spaceId?: string }) {
   const purge = (d: Deleted) => act(d.id, () => api.team('DELETE', `${ctx.base}/deleted/${encodeURIComponent(d.id)}`, {query: {revision: d.revision ?? ''}}).then(() => { reload(); ctx.reloadTree(); }), t('kb.manage.purged', { title: d.title }));
   return <section className="twui-stack" aria-label={t('kb.deleted')}>
     {current && <div><Button size="sm" variant="ghost" icon="arrowLeft" onClick={() => ctx.go({ kind: 'space', id: current.id })}>{current.name}</Button></div>}
-    <Head title={t('kb.deleted')} note={t('kb.deletedNote')} link={ctx.consoleUrl && `${ctx.consoleUrl}/knowledge/deleted`} />
+    <Head title={t('kb.deleted')} note={t('kb.deletedNote')} link={ctx.consoleUrl && `${ctx.consoleUrl}/knowledge/deleted`}>
+      <HeaderSearch value={query} onChange={setQuery} label={t('resource.search')} />
+    </Head>
     {data === undefined && <RowsSkeleton count={2} />}
     {data === null && <Failed retry={reload} />}
-    <div className="twui-archive-toolbar"><Input icon="search" type="search" value={query} onChange={event => setQuery(event.target.value)} aria-label={t('resource.search')} placeholder={t('resource.search')} /></div>
     {documents && !documents.length && <p className="twui-muted">{t(query.trim() ? 'empty.noMatch' : 'kb.noDeleted')}</p>}
     {documents && !!documents.length && <ul className="twui-home-table twui-kb-table twui-archive-list">
       {documents.map(d => {
@@ -1087,8 +1100,8 @@ function DeletedList({ ctx, spaceId }: { ctx: Ctx; spaceId?: string }) {
             place(spaces.get(d.spaceId), d.folderId).join(' / '),
           ].filter(Boolean).join(' · ')}</Byline>}
           trailing={<span className="twui-archive-actions">
-            <Button size="sm" variant="secondary" icon="restore" busy={busy === d.id && !purging} disabled={!!busy || missing && destinations[d.id] === undefined} onClick={() => void restore(d)}>{t('kb.manage.restore')}</Button>
-            <Button size="sm" variant="ghost" icon="trash" disabled={!!busy} onClick={() => setPurging(d)}>{t('kb.manage.purge')}</Button>
+            <Button size="sm" variant="ghost" icon="restore" busy={busy === d.id && !purging} disabled={!!busy || missing && destinations[d.id] === undefined} onClick={() => void restore(d)}>{t('kb.manage.restore')}</Button>
+            <Button size="sm" variant="danger" disabled={!!busy} onClick={() => setPurging(d)}>{t('kb.manage.purge')}</Button>
           </span>} />
           {missing && <div className="twui-archive-destination">
             <label htmlFor={`twui-restore-folder-${d.id}`}>{t('resource.destination')}</label>
@@ -1102,7 +1115,7 @@ function DeletedList({ ctx, spaceId }: { ctx: Ctx; spaceId?: string }) {
         </li>;
       })}
     </ul>}
-    {purging && <Confirm tone="warning" title={t('kb.manage.purgeTitle', { title: purging.title })} description={t('kb.manage.purgeNote')}
+    {purging && <Confirm confirmDanger tone="warning" title={t('kb.manage.purgeTitle', { title: purging.title })} description={t('kb.manage.purgeNote')}
       confirmLabel={t('kb.manage.purge')} cancelLabel={t('common.cancel')} busy={busy === purging.id}
       onConfirm={() => void purge(purging).then(() => setPurging(null))} onCancel={() => setPurging(null)} />}
   </section>;

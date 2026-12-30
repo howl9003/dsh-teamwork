@@ -10,6 +10,7 @@ import { Words, words } from '../../src/web/messages.js';
 
 vi.mock('../../src/web/api.js', async original => ({
   HostUnreachable: (await original<typeof import('../../src/web/api.js')>()).HostUnreachable,
+  TeamApiError: (await original<typeof import('../../src/web/api.js')>()).TeamApiError,
   setRequestLocale: vi.fn(),
   api: { artifacts: vi.fn(), artifactView: vi.fn(), team: vi.fn() },
 }));
@@ -65,14 +66,14 @@ afterEach(() => {
 });
 
 async function flush() { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); }
-function ControlledArtifacts() {
+function ControlledArtifacts({ query }: { query?: string }) {
   const [view, setView] = useState<ArtifactView>({ kind: 'list', list: 'mine' });
-  return <TeamArtifacts state={state} team="a" notify={notify} view={view} onView={setView} />;
+  return <TeamArtifacts query={query} state={state} team="a" notify={notify} view={view} onView={setView} />;
 }
-async function renderArtifacts() {
+async function renderArtifacts(query?: string) {
   const container = document.createElement('div'); document.body.append(container); root = createRoot(container);
   await act(async () => root.render(<Words.Provider value={words('zh-CN')}><Agent.Provider value={agent}>
-    <ControlledArtifacts />
+    <ControlledArtifacts query={query} />
   </Agent.Provider></Words.Provider>));
   await flush();
 }
@@ -82,6 +83,19 @@ async function press(label: string) {
   await act(async () => { button!.click(); await Promise.resolve(); });
   await flush();
 }
+
+test('search includes titles beyond the first page without a manual load', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.mocked(api.artifacts).mockResolvedValueOnce({ ...mine, next: 'cursor' })
+      .mockResolvedValueOnce({ ...mine, artifacts: [{ ...mine.artifacts[0], id: 'older', title: 'Annual review' }] });
+    await renderArtifacts(' ANNUAL ');
+    await act(async () => { await vi.advanceTimersByTimeAsync(350); });
+    expect(api.artifacts).toHaveBeenCalledWith('a', 'mine', 'cursor');
+    expect(document.body.textContent).toContain('Annual review');
+    expect(document.body.textContent).not.toContain('Q4 report');
+  } finally { vi.useRealTimers(); }
+});
 
 test('list rows name the last editor and grid cards lazily draw the current version', async () => {
   await renderArtifacts();
@@ -241,4 +255,85 @@ test('a loop reference replaces the ordinary artifact back action in the page he
   expect(buttons.filter(text => text === '返回协作事项' || text === '共享页面')).toEqual(['返回协作事项']);
   await press('返回协作事项');
   expect(back).toHaveBeenCalledOnce();
+});
+
+test('a data-backed page brokers shared state on its private port as the displayed version', async () => {
+  const data = { docs: [{ path: 'daily/2026-12-24', data: { day: '2026-12-24', orders: 42 }, rev: 1 }], total: 1, next: null };
+  vi.mocked(api.team).mockImplementation(async (method, path, options) => {
+    if (path.endsWith('/state:dictionary')) return { version: 2, level: 'owner', legacy: false, rules: [] };
+    if (path.endsWith('/state:query')) return data;
+    if (path.endsWith('/activity')) return { entries: [] };
+    return detail;
+  });
+  await renderArtifacts();
+  await act(async () => { document.querySelector<HTMLButtonElement>('.twui-artifact-row')!.click(); await Promise.resolve(); });
+  await flush();
+  const frame = document.querySelector<HTMLIFrameElement>('.twui-artifact-frame')!;
+  expect(frame).not.toBeNull();
+  const port = { postMessage: vi.fn(), close: vi.fn(), onmessage: null as ((event: MessageEvent) => void) | null };
+  const message = new MessageEvent('message', {
+    source: frame.contentWindow,
+    data: { jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { protocolVersion: 'dsh/1' } },
+  });
+  Object.defineProperty(message, 'ports', { value: [port] });
+  await act(async () => {
+    window.dispatchEvent(message);
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+  });
+  expect(api.team).toHaveBeenCalledWith('GET', 'teams/a/artifacts/art_1/state:dictionary', { query: { version: '2' } });
+  expect(port.postMessage).toHaveBeenCalledWith({
+    jsonrpc: '2.0', id: 1,
+    result: { protocolVersion: 'dsh/1', version: 2, capabilities: ['state'], words: {}, me: null, level: 'owner' },
+  });
+
+  await act(async () => {
+    port.onmessage!(new MessageEvent('message', {
+      data: {
+        jsonrpc: '2.0', id: 2, method: 'dsh/state',
+        params: { op: 'query', collection: 'daily', orderBy: [{ field: 'day', dir: 'desc' }], limit: 30, version: 99 },
+      },
+    }));
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+  });
+  expect(api.team).toHaveBeenCalledWith('POST', 'teams/a/artifacts/art_1/state:query', {
+    query: { version: '2' },
+    body: { collection: 'daily', where: [], orderBy: [{ field: 'day', dir: 'desc' }], limit: 30 },
+  });
+  expect(port.postMessage).toHaveBeenLastCalledWith({ jsonrpc: '2.0', id: 2, result: data });
+});
+
+test('a dictionary for another page version grants no state and cannot reach the host route', async () => {
+  vi.mocked(api.team).mockImplementation(async (method, path) => {
+    if (path.endsWith('/state:dictionary')) return { version: 3, level: 'owner', legacy: false, rules: [] };
+    if (path.endsWith('/activity')) return { entries: [] };
+    return detail;
+  });
+  await renderArtifacts();
+  await act(async () => { document.querySelector<HTMLButtonElement>('.twui-artifact-row')!.click(); await Promise.resolve(); });
+  await flush();
+  const frame = document.querySelector<HTMLIFrameElement>('.twui-artifact-frame')!;
+  const port = { postMessage: vi.fn(), close: vi.fn(), onmessage: null as ((event: MessageEvent) => void) | null };
+  const message = new MessageEvent('message', {
+    source: frame.contentWindow,
+    data: { jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { protocolVersion: 'dsh/1' } },
+  });
+  Object.defineProperty(message, 'ports', { value: [port] });
+  await act(async () => {
+    window.dispatchEvent(message);
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+  });
+  expect(port.postMessage).toHaveBeenLastCalledWith({
+    jsonrpc: '2.0', id: 1,
+    result: { protocolVersion: 'dsh/1', version: 2, capabilities: [], words: {}, me: null, level: 'owner' },
+  });
+  await act(async () => {
+    port.onmessage!(new MessageEvent('message', {
+      data: { jsonrpc: '2.0', id: 2, method: 'dsh/state', params: { op: 'get', path: 'daily/2026-12-24' } },
+    }));
+    await Promise.resolve();
+  });
+  expect(port.postMessage).toHaveBeenLastCalledWith({
+    jsonrpc: '2.0', id: 2, error: { code: -32000, message: 'unavailable' },
+  });
+  expect(vi.mocked(api.team).mock.calls.some(([, path]) => path.includes('/state/'))).toBe(false);
 });

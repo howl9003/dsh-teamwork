@@ -32,7 +32,7 @@ import { capabilitySummary } from './client.js';
 import { taskProjection, stepProjection } from './task-session.js';
 import { pluginState, stateText, type PluginState } from './plugin-status.js';
 import { installFailureMessage } from './install-error.js';
-import { ArtifactViews, panelTeamRequests, VIEW_PREFIX } from './team-api.js';
+import { ArtifactViews, desktopPreview, panelTeamRequests, VIEW_PREFIX } from './team-api.js';
 import { FILES_PREFIX, KnowledgeFiles } from './knowledge-files.js';
 import { desktopWindowRequest, panelRoutes, type FetchRoute, type PanelSignOutPreview, type PanelCatalogItem, type PanelLocalPlugin, type PanelOps, type PanelConfigTarget, type PanelSharePreview, type PanelShareTarget, type PanelLocalSkill, type PanelSkillPreview } from './panel.js';
 import { preparePackage, type PreparedPlugin } from './local-share.js';
@@ -44,7 +44,7 @@ import { parseSkill } from './bundled-skills.js';
 import { packSkill, readSkillArchive } from './skill-archive.js';
 import { skillsDirectory, TeamSkills } from './team-skills.js';
 import { registerConnectorApproval } from './connector-approval.js';
-import { TeamConnectors, type Credentials, type McpManager } from './team-connectors.js';
+import { TeamConnectors, type Credentials } from './team-connectors.js';
 import { teamworkSearch } from './web-search.js';
 import { isTeamProvider, platformAdapter, teamIdOf, teamProvider, teamRoutes } from './platform-models.js';
 import { bridgeRoute } from './bridge.js';
@@ -136,6 +136,8 @@ export async function apply(ctx: Context, config: Config) {
     fetch: (teamId, documentId, name, init) => client.knowledgeAttachment(teamId, documentId, name, init),
   });
   let servingViews: (() => string | null) | undefined;
+  const previewServer = desktopPreview(views);
+  ctx.effect(() => () => previewServer.close());
   const providers = teamRoutes(ctx.llm, client, platformAdapter(client, ctx));
   ctx.effect(() => () => providers.dispose());
   const taskState = await ctx.sessionProjections.register(taskProjection);
@@ -538,10 +540,6 @@ export async function apply(ctx: Context, config: Config) {
   });
   let keyScope: { revision: number; value: Promise<string> } | undefined;
   const phoneKeys = new PhoneKeys(paths.phoneKeys);
-  ctx.inject(['mcpManager'], child => {
-    connectors.attachManager(child.get('mcpManager' as never) as McpManager | undefined);
-    child.effect(() => () => { connectors.attachManager(undefined); });
-  });
   ctx.inject(['credentials'], child => {
     connectors.attach(child.get('credentials' as never) as Credentials | undefined);
     void connectors.refresh(client.authenticated() ? client.platformCredential() : undefined, client.endpoint, () => client.connectors());
@@ -962,6 +960,7 @@ export async function apply(ctx: Context, config: Config) {
     discardPluginShare: discardPanelPreview,
     localSkills: readLocalSkills,
     localMcp: async () => connectors.local(),
+    connectorDirectory: () => client.connectorDirectory(),
     async prepareSkillShare(teamId, localId) {
       if (!client.authenticated() || !client.current()?.teams.some(item => item.teamId === teamId)) throw new Error(say('summary.team'));
       const local = (await readLocalSkills()).find(skill => skill.id === localId);
@@ -1097,9 +1096,11 @@ export async function apply(ctx: Context, config: Config) {
     ...panelTeamRequests(client, teamEnabled),
     async artifactView(teamId, artifactId, version, parent) {
       if (!client.current()?.teams.some(team => team.teamId === teamId)) throw new Error(say('summary.team'));
-      if (!servingViews) throw new Error(say('artifacts.noView'));
+      const desktop = previewServer.origin(parent);
+      if (!desktop && !servingViews) throw new Error(say('artifacts.noView'));
+      const origin = desktop ? await desktop : servingViews!();
       const view = await views.open(teamId, artifactId, version, parent);
-      return { ...view, origin: servingViews() };
+      return { ...view, origin };
     },
     async knowledgeFiles(teamId, documentId) {
       if (!client.current()?.teams.some(team => team.teamId === teamId)) throw new Error(say('summary.team'));

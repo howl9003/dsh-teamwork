@@ -9,7 +9,7 @@ import { RemoteAccessSettings, accessSurface } from '../../src/web/AccessSetting
 import type { PanelState } from '../../src/panel.js';
 import type { Host } from '../../src/web/host.js';
 
-vi.mock('../../src/web/api.js', async (original) => ({ ...await original<typeof import('../../src/web/api.js')>(), setRequestLocale: vi.fn(), api: { selfUpdate: vi.fn().mockResolvedValue({ current: '1.0.0', status: 'current' }), readAccess: vi.fn(), setAccess: vi.fn(), summary: vi.fn().mockRejectedValue(new Error("Unavailable")), state: vi.fn(), profile: vi.fn(), logout: vi.fn(), signOutPreview: vi.fn(), artifacts: vi.fn(), artifactView: vi.fn(), sync: vi.fn(), use: vi.fn(), login: vi.fn(), authorize: vi.fn(), pairPhone: vi.fn(), decidePhone: vi.fn(), revokePhone: vi.fn(), setWorkspace: vi.fn(), teamUsage: vi.fn(), catalog: vi.fn().mockResolvedValue([]), localPlugins: vi.fn(), here: vi.fn(), replacePlugin: vi.fn(), withdraw: vi.fn(), localSkills: vi.fn(), localMcp: vi.fn(), team: vi.fn(), searchKnowledge: vi.fn(), knowledgeFiles: vi.fn() } }));
+vi.mock('../../src/web/api.js', async (original) => ({ ...await original<typeof import('../../src/web/api.js')>(), setRequestLocale: vi.fn(), api: { selfUpdate: vi.fn().mockResolvedValue({ current: '1.0.0', status: 'current' }), readAccess: vi.fn(), setAccess: vi.fn(), summary: vi.fn().mockRejectedValue(new Error("Unavailable")), state: vi.fn(), profile: vi.fn(), logout: vi.fn(), signOutPreview: vi.fn(), artifacts: vi.fn(), artifactView: vi.fn(), sync: vi.fn(), use: vi.fn(), login: vi.fn(), authorize: vi.fn(), pairPhone: vi.fn(), decidePhone: vi.fn(), revokePhone: vi.fn(), setWorkspace: vi.fn(), teamUsage: vi.fn(), catalog: vi.fn().mockResolvedValue([]), localPlugins: vi.fn(), here: vi.fn(), replacePlugin: vi.fn(), withdraw: vi.fn(), localSkills: vi.fn(), localMcp: vi.fn(), connectorDirectory: vi.fn(), team: vi.fn(), searchKnowledge: vi.fn(), knowledgeFiles: vi.fn() } }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const profile = { id: 'user', name: 'Ada', handle: 'ada', email: 'ada@example.com', image: null, locale: 'zh-CN' as const };
 const state: PanelState = {
@@ -217,8 +217,11 @@ test('retains revoke confirmation after a failure so the member can retry', asyn
   const phone = { id: 'phone', deviceName: 'Test phone', status: 'confirmed' as const, createdAt: new Date().toISOString(), lastUsedAt: null };
   vi.mocked(api.state).mockResolvedValue({ ...state, phones: [phone] });
   vi.mocked(api.revokePhone).mockRejectedValueOnce(new Error('Relay offline')).mockResolvedValueOnce(undefined);
-  await mount(); await settings('设备与远程访问'); await click('解除配对');
+  await mount(); await settings('设备与远程访问');
+  expect([...document.querySelectorAll('button')].find(b => b.textContent === '解除配对')?.dataset.variant).toBe('danger');
+  await click('解除配对');
   const confirm = () => document.querySelector<HTMLButtonElement>('.twui-confirm [data-variant="primary"]')!;
+  expect(confirm().classList.contains('twui-confirm-danger')).toBe(true);
   await act(async () => confirm().click());
   expect(document.querySelector('.twui-confirm')).not.toBeNull();
   await act(async () => confirm().click());
@@ -238,7 +241,7 @@ test('explains the team value before asking for a browser sign-in', async () => 
   vi.mocked(api.state).mockResolvedValue({ ...state, authenticated: false, teams: [] });
   await mount();
   const onboarding = document.querySelector('.twui-onboarding')!;
-  expect(onboarding.querySelector('h1')?.textContent).toBe('DSH Teamwork 团队协作空间');
+  expect(onboarding.querySelector('h1')?.textContent).toBe('DSH Teamwork 团队 AI 工作空间');
   expect(onboarding.querySelector('.twui-onboarding-subtitle')).toBeNull();
   expect(onboarding.textContent).toContain('登录 / 注册 Teamwork');
   expect([...onboarding.querySelectorAll('.twui-onboarding-points strong')].map(point => point.textContent)).toEqual([
@@ -269,13 +272,13 @@ test('the team sidebar shows member count and the home title names the team spac
   expect(team.querySelector('small')?.textContent).toBe('2 人');
   expect(team.textContent).not.toContain('管理员');
   expect(team.textContent).not.toContain('2 个团队');
-  expect(document.querySelector('.twui-shell-title')?.textContent).toBe('Alpha - 团队协作空间');
+  expect(document.querySelector('.twui-shell-title')?.textContent).toBe('Alpha - 团队 AI 工作空间');
 });
 
-test('the English home title uses Teamwork Space', async () => {
+test('the English home title uses Team AI workspace', async () => {
   vi.mocked(api.state).mockResolvedValue({ ...state, locale: 'en' });
   await mount(); await pick();
-  expect(document.querySelector('.twui-shell-title')?.textContent).toBe('Alpha - Teamwork Space');
+  expect(document.querySelector('.twui-shell-title')?.textContent).toBe('Alpha - Team AI workspace');
 });
 
 test.each([0, 1, 2])('completes first sign-in and lands correctly with %i teams', async count => {
@@ -557,7 +560,8 @@ test('knowledge space loads in the shell header and the space content grid', asy
 
   await act(async () => { finish(); });
   expect(header.querySelector('.twui-shell-title')?.textContent).toBe('Handbook');
-  expect(header.querySelector('.twui-shell-actions')).toBeNull();
+  expect(header.querySelector('.twui-shell-actions input[type="search"]')).not.toBeNull();
+  expect(header.querySelector('.twui-shell-actions button')).toBeNull();
   expect(document.querySelector('.twui-kb-space-skeleton')).toBeNull();
 });
 
@@ -698,7 +702,8 @@ test('returns from a session to the last Teamwork page and knowledge location', 
 
   expect(document.querySelector('.twui-shell-meta')?.textContent).toContain('全团队可读');
   expect(document.querySelector('.twui-shell-meta')?.textContent).toContain('0 篇文档 · 0 个文件夹');
-  expect(document.querySelector('.twui-shell-actions')).toBeNull();
+  expect(document.querySelector('.twui-shell-actions input[type="search"]')).not.toBeNull();
+  expect(document.querySelector('.twui-shell-actions button')).toBeNull();
   expect(document.querySelector('.twui-kb-page h2')).toBeNull();
 
   act(() => root.unmount());
@@ -1006,14 +1011,14 @@ test('skills share the plugin cards: the author withdraws their own, a local ski
   expect(api.withdraw).toHaveBeenCalledWith('a', 'mine');
 });
 
-test('the Connectors page lists the team’s connectors, linked to the service’s page, then this DSH’s own servers, sharing none', async () => {
+test('the Connectors page lists the team’s connectors, linked to the service’s page, then the directory without exposing local servers', async () => {
   vi.mocked(api.state).mockResolvedValue({ ...state, locale: 'en' });
+  vi.mocked(api.connectorDirectory).mockResolvedValue([{ id: "cloud/docs", title: "Cloud Docs", description: "Search documents" }]);
   vi.mocked(api.localMcp).mockResolvedValue({ connectors: true, servers: [
-    { name: 'notes', transport: 'streamable-http', url: 'https://notes.example.com/mcp', command: '', state: 'connected' },
-    { name: 'files', transport: 'stdio', url: '', command: 'npx files-mcp', state: 'disabled' },
-    { name: 'github', transport: 'streamable-http', url: '', command: '', team: 'a', owner: 'team', state: 'connecting', access: 'reconnect', icon: 'data:image/svg+xml;base64,PHN2Zy8+' },
-    { name: 'linear', transport: 'streamable-http', url: '', command: '', team: 'a', owner: 'me', state: 'closed', access: 'connect' },
-    { name: 'sentry', transport: 'streamable-http', url: '', command: '', team: 'b', owner: 'team', state: 'connected' },
+    { name: 'notes', state: 'connected' },
+    { name: 'github', team: 'a', owner: 'team', state: 'connecting', access: 'reconnect', icon: 'data:image/svg+xml;base64,PHN2Zy8+' },
+    { name: 'linear', team: 'a', owner: 'me', state: 'closed', access: 'connect' },
+    { name: 'sentry', team: 'b', owner: 'team', state: 'connected' },
   ] });
   await mount(); await click('Choose'); await navTo('Connectors');
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
@@ -1030,12 +1035,11 @@ test('the Connectors page lists the team’s connectors, linked to the service�
   expect(document.body.textContent).toContain('Unavailable connectors: 1.');
   expect(connectors.textContent).not.toContain('sentry');
   expect(connectors.querySelector<HTMLAnchorElement>('a')!.href).toBe(`${state.server}/teams/a/connectors`);
-  const local = document.querySelector('section[aria-labelledby="teamwork-local-mcp"]')!;
-  expect(row(local, 'notes').textContent).toContain('Connected');
-  expect(row(local, 'files').textContent).toContain('npx files-mcp');
-  expect(local.textContent).not.toContain('github');
-  // Nothing on the page shares a server or asks for a credential.
-  expect(document.querySelectorAll('section[aria-labelledby="teamwork-local-mcp"] button, input[type="password"]')).toHaveLength(0);
+  const directory = document.querySelector('section[aria-labelledby="teamwork-connector-directory"]')!;
+  expect(directory.textContent).toContain('Cloud Docs');
+  expect(directory.querySelector('a')!.href).toBe(`${state.server}/teams/a/connectors?entry=cloud%2Fdocs`);
+  expect(connectors.textContent).not.toContain('notes');
+  expect(document.querySelector('#teamwork-local-mcp, input[type="password"]')).toBeNull();
 });
 
 test('a server that runs no connectors says where they are, with no link', async () => {
@@ -1255,11 +1259,9 @@ test('knowledge searches the selected team on the platform and hides the directo
   vi.mocked(api.searchKnowledge).mockResolvedValueOnce({ results: [{ ...hit, spaceId: 'other' }], next: 'cursor', total: 2 })
     .mockResolvedValueOnce({ results: [hit], next: null, total: 2 });
   await mount(); await pick(); await navTo('知识文档');
-  await input('input[type="search"]', 'release');
+  await input('.twui-shell-actions .twui-header-search input[type="search"]', 'release');
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
-  expect(api.searchKnowledge).toHaveBeenCalledWith('a', 'release');
-  expect(document.body.textContent).not.toContain('Release checklist');
-  await click('显示更多');
+  expect(api.searchKnowledge).toHaveBeenCalledWith('a', 'release', undefined);
   expect(api.searchKnowledge).toHaveBeenCalledWith('a', 'release', 'cursor');
   expect(document.querySelector('.twui-artifact-more')).toBeNull();
   expect(document.body.textContent).toContain('Release checklist');

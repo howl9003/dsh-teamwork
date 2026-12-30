@@ -1,4 +1,3 @@
-import { AskActions } from './common.js';
 /** The panel's Loops workspace: the console's list, people rail and reviewed, bounded composers, using host-held credentials. */
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Badge, Button, Confirm, Icon, Input, Portal, SectionTitle, Tabs, UIRoot } from '@dsh-teamwork/ui';
@@ -6,7 +5,7 @@ import type { PanelState } from '../panel.js';
 import { accountImage } from '../team-icon.js';
 import { api } from './api.js';
 import { refreshAttention } from './attention.js';
-import { ActionMenu, AgentSource, ago, personName, useAgent, useRead } from './common.js';
+import { ActionMenu, AgentSource, ago, HeaderSearch, personName, useAgent, useRead } from './common.js';
 import { PersonAvatar } from './PersonAvatar.js';
 import { dueLabel, later, loopQuestion, type HandoffSuggestion, type Draft, type Person, type Summary } from './Loops.js';
 import { RowsSkeleton } from './Loading.js';
@@ -98,7 +97,7 @@ export function HomeCollaboration({ team, server, onOpen, start }: { team: strin
 }
 
 type Source = NonNullable<Summary['subject']>;
-type References = { base: string; titles?: Map<string, string>; visit(source: Source): void };
+type References = { team: string; base: string; titles?: Map<string, string>; visit(source: Source): void };
 const ReferencesContext = createContext<References | null>(null);
 
 function Reference({ source }: { source: Source }) {
@@ -118,17 +117,52 @@ function Reference({ source }: { source: Source }) {
   </button>;
 }
 
-function Sources({ subject, refs }: { subject?: Source | null; refs?: string[] }) {
+function Sources({ subject, refs, remove }: { subject?: Source | null; refs?: string[]; remove?(key: string): void }) {
+  const t = useWords();
   const items = new Map<string, Source>();
   if (subject) items.set(`${subject.type}:${subject.id}`, subject);
   for (const ref of refs ?? []) {
     const match = /^(artifact|document):([\w-]+)$/.exec(ref);
     if (match && !items.has(ref)) items.set(ref, { type: match[1] as Source['type'], id: match[2] });
   }
-  return items.size ? <div className="twlp-sources">{Array.from(items, ([key, source]) => <Reference key={key} source={source} />)}</div> : null;
+  return items.size ? <div className="twlp-sources">{Array.from(items, ([key, source]) => remove ? <div className="twlp-source-edit" key={key}>
+    <Reference source={source} /><Button variant="ghost" size="sm" onClick={() => remove(key)}>{t('removeReference')}</Button>
+  </div> : <Reference key={key} source={source} />)}</div> : null;
 }
 
-export function LoopWorkspace({ titles, visit, state, team, me, notify, actionsTarget, initialView }: Omit<References, 'base'> & { initialView?: LoopView; actionsTarget: Element | null; state: PanelState; team: string; me?: string; notify(message: string, tone?: 'neutral' | 'danger', undo?: () => Promise<void>): void }) {
+function ReferencePicker({ selected, add }: { selected: Set<string>; add(key: string): void }) {
+  const { team, titles } = useContext(ReferencesContext)!;
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [pages, reload] = useRead(async () => {
+    if (!open) return [];
+    return (await Promise.all((['mine', 'shared'] as const).map(async list => {
+      const items: [string, string][] = [];
+      let before: string | undefined;
+      do {
+        const page = await api.artifacts(team, list, before);
+        for (const item of page.artifacts) items.push([`artifact:${item.id}`, item.title]);
+        before = page.next ?? undefined;
+      } while (before);
+      return items;
+    }))).flat();
+  }, [open, team]);
+  const choices = new Map<string, string>();
+  for (const [id, title] of titles ?? []) choices.set(`document:${id}`, title);
+  for (const [key, title] of pages ?? []) choices.set(key, title);
+  const matches = [...choices].filter(([key, title]) => !selected.has(key) && title.toLowerCase().includes(query.trim().toLowerCase()));
+  return <div>
+    <Button size="sm" variant="ghost" aria-expanded={open} disabled={selected.size >= 10} onClick={() => { setOpen(!open); setQuery(''); }}>{t('loopPage.addReference')}</Button>
+    {open && <div className="twlp-picker">
+      <Input autoFocus aria-label={t('loopPage.searchReferences')} placeholder={t('loopPage.searchReferences')} value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }} />
+      {matches.map(([key, title]) => <button type="button" key={key} onClick={() => { add(key); setOpen(false); }}><Icon name={key.startsWith('artifact:') ? 'shapes' : 'fileText'} size={16} />{title}</button>)}
+      {pages === null ? <p role="alert">{t('artifacts.failed')} <Button size="sm" onClick={reload}>{t('common.retry')}</Button></p> : !pages || !titles ? <span role="status">{t('artifacts.loading')}</span> : !matches.length && <span role="status">{t('loopPage.noReferences')}</span>}
+    </div>}
+  </div>;
+}
+
+export function LoopWorkspace({ titles, visit, state, team, me, notify, actionsTarget, initialView }: Omit<References, 'base' | 'team'> & { initialView?: LoopView; actionsTarget: Element | null; state: PanelState; team: string; me?: string; notify(message: string, tone?: 'neutral' | 'danger', undo?: () => Promise<void>): void }) {
   const t = useWords();
   const common = useT();
   const agent = useAgent();
@@ -143,6 +177,26 @@ export function LoopWorkspace({ titles, visit, state, team, me, notify, actionsT
   const [failure, setFailure] = useState(false);
   const [members, reloadMembers] = useRead(() => api.team<{ members: { userId: string; handle: string; name?: string; image: string | null }[] }>('GET', base).then(x => x.members.map(m => ({ ...m, id: m.userId, name: m.name ?? null }))), [team]);
   const [list, reloadList] = useRead(() => api.team<{ loops: Summary[]; assist: boolean; counts: Partial<Record<Box, number>> }>('GET', `${base}/loops`, { query: { box } }), [team, box]);
+  // The list endpoint caps each response at 100, including archived items.
+  const pageSize = 100;
+  const searchAll = !!query.trim() && list?.loops.length === pageSize;
+  const [extra, setExtra] = useState<Summary[] | null>();
+  useEffect(() => {
+    setExtra(undefined);
+    if (!searchAll || !list) return;
+    let active = true;
+    const load = async () => {
+      const rows = new Map(list.loops.map(item => [item.id, item]));
+      for (let offset = pageSize; active; offset += pageSize) {
+        const { loops } = await api.team<{ loops: Summary[] }>('GET', `${base}/loops`, { query: { box, offset: String(offset) } });
+        if (!active) return;
+        for (const item of loops) rows.set(item.id, item);
+        if (loops.length < pageSize) { setExtra([...rows.values()]); return; }
+      }
+    };
+    void load().catch(() => { if (active) setExtra(null); });
+    return () => { active = false; };
+  }, [base, box, searchAll, list]);
   const [drafts, reloadDrafts] = useRead(() => api.team<{ drafts: Draft[] }>('GET', `${base}/loop-drafts`).then(x => x.drafts), [team]);
   const [detail, reloadDetail] = useRead(() => view.kind === 'loop' ? api.team<Detail>('GET', `${base}/loops/${encoded(view.id)}`) : Promise.resolve(null), [team, view.kind === 'loop' ? view.id : '']);
   const [counts, setCounts] = useState<Partial<Record<Box, number>>>();
@@ -218,38 +272,46 @@ export function LoopWorkspace({ titles, visit, state, team, me, notify, actionsT
     const actions = box === 'waiting' || rows.some(canManage);
     return rows.length > 0 && table(title, rows.map(l => row(l, actions)), actions);
   };
-  const tiers = loopTiers(list?.loops ?? []);
+  const words = query.trim().toLocaleLowerCase();
+  const matches = (...fields: (string | undefined | null)[]) => fields.some(field => field?.toLocaleLowerCase().includes(words));
+  const shownLoops = words && list ? (extra ?? list.loops).filter(l => matches(l.title, personName(l.owner), l.owner.handle)) : list?.loops;
+  const shownDrafts = box !== 'waiting' ? [] : words ? drafts?.filter(d => matches(d.title, d.loop?.title, d.body)) : drafts;
+  const hasRows = !!shownLoops?.length || !!shownDrafts?.length;
+  const tiers = loopTiers(shownLoops ?? []);
   const tier = (title: string, rows: Summary[]) => rows.length > 0 && <section className="twlp-tier"><h2>{title}</h2>{loopTable(title, rows)}</section>;
-  const draftTitle = t('tier.drafts', { count: drafts?.length ?? 0 });
+  const draftTitle = t('tier.drafts', { count: shownDrafts?.length ?? 0 });
   const laterTitle = t('tier.later', { count: tiers.deferred.length });
   const solo = !!members && others.length === 0;
   const draft = view.kind === 'draft' ? drafts?.find(d => d.id === view.id) : undefined;
   const archived = box === 'archived';
-  const shownLoops = archived ? list?.loops.filter(item => item.title.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) : list?.loops;
   return <div className="twlp">
     <style>{styles}</style>
     {deleting && <Confirm confirmDanger title={common('artifacts.deleted.purgeTitle', {title: deleting.title})} confirmLabel={common('artifacts.deleted.purge')} cancelLabel={common('common.cancel')} busy={busy} onCancel={() => setDeleting(undefined)} onConfirm={() => void run(async () => { await api.team('DELETE', `${base}/loops/${encoded(deleting.id)}`, {query:{revision:deleting.revision ?? ''}}); setDeleting(undefined); })} />}
     {view.kind === 'list' ? <>
-      {!solo && <Portal into={actionsTarget}><Button variant="secondary" icon="plus" onClick={() => setView({ kind: 'new' })}>{t('new')}</Button></Portal>}
+      <Portal into={actionsTarget}>
+        <HeaderSearch label={common(archived ? 'resource.search' : 'loops.search')} value={query} onChange={setQuery} />
+        {!solo && <Button variant="ghost" icon="plus" aria-label={t('new')} title={t('new')} onClick={() => setView({ kind: 'new' })}><span className="twui-action-label">{t('new')}</span></Button>}
+      </Portal>
       {members === null && error}
-      {solo && !archived && <section className="twlp-guide twlp-solo"><h2>{t('solo.title')}</h2><p className="twui-muted">{t('solo.lead')}</p>{steps}<div className="twlp-note"><h3>{t('solo.start')}</h3><p>{t('solo.invite')}</p>{invite}</div></section>}
-      {(!solo || archived || !!list?.loops.length || !!drafts?.length) && <div className="twlp-grid" data-solo={solo || archived || undefined}><div className="twlp-main">
+      {solo && !archived && !words && <section className="twlp-guide twlp-solo"><h2>{t('solo.title')}</h2><p className="twui-muted">{t('solo.lead')}</p>{steps}<div className="twlp-note"><h3>{t('solo.start')}</h3><p>{t('solo.invite')}</p>{invite}</div></section>}
+      {(words || !solo || archived || !!list?.loops.length || !!drafts?.length) && <div className="twlp-grid" data-solo={solo || archived || undefined}><div className="twlp-main">
         <Tabs<Box> endAligned="archived" label={t('title')} value={box} onChange={setBox} items={LOOP_BOXES.map(id => ({ id, label: id === 'archived' ? <><Icon name="archive" size={14} />{common('artifacts.deletedTab')}</> : t(`box.${id}`), count: counts?.[id] }))} />
-        {archived && <div className="twui-archive-toolbar"><Input icon="search" type="search" value={query} onChange={event => setQuery(event.target.value)} aria-label={common('resource.search')} placeholder={common('resource.search')} /></div>}
         {(list === null || (box === 'waiting' && drafts === null)) && error}
         {(list === undefined || (box === 'waiting' && drafts === undefined)) && <RowsSkeleton count={3} />}
-        {archived && shownLoops?.length === 0 && <p className="twui-muted">{common(query.trim() ? 'empty.noMatch' : 'resource.archiveEmpty')}</p>}
-        {!archived && list && drafts && list.loops.length === 0 && (box !== 'waiting' || drafts.length === 0) && <section className="twlp-guide" aria-label={t('guide.label')}><h2>{t(`empty.${box}`)}</h2><p className="twui-muted">{t('guide.lead')}</p>{steps}<h3>{t('guide.try')}</h3><div className="twlp-examples">{kinds.map(kind => <button key={kind} className="twlp-example" onClick={() => setView({ kind: 'new', example: kind })}><strong>{t(`guide.examples.${kind}.title`)}</strong><span className="twui-muted">{t(`guide.examples.${kind}.hint`)}</span></button>)}</div><p className="twui-muted">{t('guide.unsent')}</p></section>}
-        {list && (list.loops.length > 0 || (box === 'waiting' && !!drafts?.length)) && <>
-          {box === 'waiting' && <header><h2>{t(tiers.soon.length + tiers.rest.length + (drafts?.length ?? 0) ? 'workspace.needsYou' : 'workspace.caughtUp')}</h2><p className="twui-muted">{t(tiers.soon.length + tiers.rest.length ? 'workspace.next' : 'workspace.laterHint')}</p></header>}
-          {box === 'waiting' && !!drafts?.length && <section className="twlp-tier"><h2>{draftTitle}</h2>{table(draftTitle, drafts.map(d => {
+        {searchAll && extra === null && <Button size="sm" onClick={reloadList}>{common('common.retry')}</Button>}
+        {searchAll && extra === undefined && <RowsSkeleton count={1} />}
+        {(archived || words) && list && shownDrafts && (!searchAll || extra) && !hasRows && <p className="twui-muted" role="status">{common(words ? 'empty.noMatch' : 'resource.archiveEmpty')}</p>}
+        {!words && !archived && list && drafts && list.loops.length === 0 && (box !== 'waiting' || drafts.length === 0) && <section className="twlp-guide" aria-label={t('guide.label')}><h2>{t(`empty.${box}`)}</h2><p className="twui-muted">{t('guide.lead')}</p>{steps}<h3>{t('guide.try')}</h3><div className="twlp-examples">{kinds.map(kind => <button key={kind} className="twlp-example" onClick={() => setView({ kind: 'new', example: kind })}><strong>{t(`guide.examples.${kind}.title`)}</strong><span className="twui-muted">{t(`guide.examples.${kind}.hint`)}</span></button>)}</div><p className="twui-muted">{t('guide.unsent')}</p></section>}
+        {list && hasRows && <>
+          {!words && box === 'waiting' && <header><h2>{t(tiers.soon.length + tiers.rest.length + (shownDrafts?.length ?? 0) ? 'workspace.needsYou' : 'workspace.caughtUp')}</h2><p className="twui-muted">{t(tiers.soon.length + tiers.rest.length ? 'workspace.next' : 'workspace.laterHint')}</p></header>}
+          {box === 'waiting' && !!shownDrafts?.length && <section className="twlp-tier"><h2>{draftTitle}</h2>{table(draftTitle, shownDrafts.map(d => {
             const title = d.loop ? t('draft.replyTo', { title: d.loop.title }) : d.title;
             return <tr key={d.id}>
               <td><button className="twlp-home-title" title={title} onClick={() => setView({ kind: 'draft', id: d.id })}><span className="twlp-row-copy"><strong>{title}</strong><span>{d.body}</span></span></button></td>
               <td>{t(d.actor === 'agent' ? 'draft.byAgent' : 'draft.byYou')}</td>{updated(d.updatedAt)}
             </tr>;
           }), false, true)}</section>}
-          {box !== 'waiting' ? loopTable(archived ? common('artifacts.deletedTab') : t(`box.${box}`), shownLoops ?? []) : <>{tier(t('tier.soon'), tiers.soon)}{loopTable(t('tier.rest'), tiers.rest)}{tiers.deferred.length > 0 && <details><summary>{laterTitle}</summary>{loopTable(laterTitle, tiers.deferred)}</details>}</>}
+          {box !== 'waiting' ? loopTable(archived ? common('artifacts.deletedTab') : t(`box.${box}`), shownLoops ?? []) : <>{tier(t('tier.soon'), tiers.soon)}{loopTable(t('tier.rest'), tiers.rest)}{tiers.deferred.length > 0 && <details key={words} open={!!words}><summary>{laterTitle}</summary>{loopTable(laterTitle, tiers.deferred)}</details>}</>}
         </>}
       </div>{!solo && !archived && <aside id="twlp-members" className="twlp-members" aria-label={t('members.title')}><header><h2>{t('members.title')}</h2><p className="twui-muted">{t('members.hint')}</p></header>
         <label className="twlp-members-search"><Icon name="search" size={14} /><input type="search" value={memberQuery} aria-label={t('members.search')} placeholder={t('members.search')} onChange={e => setMemberQuery(e.target.value)} /></label>
@@ -262,7 +324,7 @@ export function LoopWorkspace({ titles, visit, state, team, me, notify, actionsT
     </> : <>
       <Button variant="ghost" icon="arrowLeft" className="twlp-back" onClick={back}>{t('back')}</Button>
       {failure && <p role="alert" className="twui-muted">{common('loops.failed')}</p>}
-      <ReferencesContext.Provider value={{ base, titles, visit }}>
+      <ReferencesContext.Provider value={{ team, base, titles, visit }}>
       {view.kind === 'new' ? <Composer server={state.server} key={`new:${view.to}:${view.example}:${view.everyone}`} members={others} assist={!!list?.assist} busy={busy} initial={view} run={run} base={base} opened={openLoop} />
         : view.kind === 'draft' ? drafts === undefined ? <RowsSkeleton count={3} /> : drafts === null ? error : draft ? <Composer server={state.server} key={draft.id} members={others} assist={false} busy={busy} draft={draft} run={run} base={base} opened={openLoop} discarded={back} /> : <p>{t('draft.gone')}</p>
         : detail === undefined ? <RowsSkeleton count={4} /> : !detail ? error : <LoopThread key={`${detail.id}:${me}`} l={detail} me={me ?? ''} members={others} base={base} busy={busy} run={run} handle={() => void handle(detail)} draft={drafts?.find(d => d.loop?.id === detail.id)} draftsLoaded={drafts !== undefined} avatar={avatar} />}
@@ -337,7 +399,16 @@ function Composer({ members, assist, busy, initial, draft, run, base, opened, di
   const [confirming, setConfirming] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [warnings, setWarnings] = useState(draft?.unreadable ?? []);
-  const subject = draft?.subject ?? initial?.subject;
+  const [subject, setSubject] = useState<Source | undefined>(draft?.subject ?? initial?.subject);
+  const sourceKey = subject && `${subject.type}:${subject.id}`;
+  const [refs, setRefs] = useState(() => [...new Set(draft?.refs)].filter(key => key !== sourceKey));
+  const selected = new Set(refs);
+  if (sourceKey) selected.add(sourceKey);
+  const remove = (key: string) => {
+    if (key === sourceKey) setSubject(undefined);
+    else setRefs(refs.filter(item => item !== key));
+    setWarnings(warnings.filter(item => item.ref !== key));
+  };
   const at = draft ? `${base}/loop-drafts/${encoded(draft.id)}` : `${base}/loops`;
   const preview = () => { setF(old => ({ ...old, title: old.title.trim() || Array.from(old.body.trim().split('\n')[0]).slice(0, 120).join('') })); setReview(true); };
   const shape = async () => {
@@ -347,24 +418,25 @@ function Composer({ members, assist, busy, initial, draft, run, base, opened, di
   const send = async () => {
     const got = await run(async () => {
       if (draft) {
-        const updated = await api.team<Draft>('PUT', at, { body: draft.loop ? { body: f.body.trim(), refs: draft.refs } : { ...sent(f), refs: draft.refs, ...(draft.subject ? { subject: draft.subject } : {}) } });
+        const updated = await api.team<Draft>('PUT', at, { body: draft.loop ? { body: f.body.trim(), refs } : { ...sent(f), refs, ...(subject ? { subject } : {}) } });
         if (JSON.stringify(updated.unreadable) !== JSON.stringify(warnings) && updated.unreadable.length) { setWarnings(updated.unreadable); return null; }
         return api.team<Detail>('POST', `${at}/send`, { body: {} });
       }
-      return api.team<Detail>('POST', at, { body: { ...sent(f), subject } });
+      return api.team<Detail>('POST', at, { body: { ...sent(f), subject, refs } });
     });
     if (got) opened(got.id);
   };
   return <section className="twlp-bounded twlp-compose"><header><h2>{t(draft ? draft.loop ? 'lifecycle.draftReply' : 'lifecycle.draftOpening' : 'compose.title')}</h2><p className="twui-muted">{t(draft ? draft.actor === 'agent' ? 'draft.agentHint' : 'draft.hint' : assist ? 'compose.lead' : 'compose.manualLead')}</p></header>
-    <Sources subject={subject} refs={draft?.refs} />
     <fieldset disabled={busy || discarding} className="twlp-editor">
       <div className="twlp-editor-head">{draft?.loop ? <span>{t('lifecycle.replyingTo', { name: personName(draft.loop.owner) ?? '' })}</span> : <Recipients f={f} change={setF} members={members} server={server} disabled={busy || discarding} />}</div>
+      <Sources subject={subject} refs={refs} remove={remove} />
+      <ReferencePicker selected={selected} add={key => setRefs([...refs, key])} />
       {review && !draft?.loop && <Input aria-label={t('titleLabel')} maxLength={120} value={f.title} placeholder={t('workspace.titlePlaceholder')} onChange={e => setF({ ...f, title: e.target.value })} />}
       <textarea className="twui-input" rows={7} maxLength={20000} value={f.body} aria-label={t(draft?.loop ? 'reply' : review ? 'bodyLabel' : 'compose.input')} placeholder={t('compose.placeholder')} onChange={e => setF({ ...f, body: e.target.value })} onKeyDown={e => { if (!review && !busy && !e.repeat && !e.nativeEvent.isComposing && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); if (f.body.trim()) assist && Array.from(f.body.trim()).length <= 2000 && members.length ? void shape() : preview(); } }} />
       {review && !draft?.loop && <details><summary>{t('compose.settings')}</summary><div className="twui-row"><label>{t('kindLabel')}<select className="twui-input" value={f.kind} onChange={e => setF({ ...f, kind: e.target.value as Fields['kind'] })}>{kinds.map(k => <option key={k} value={k}>{t(`kind.${k}`)}</option>)}</select></label><label>{t('dueLabel')}<Input type="datetime-local" value={f.due} onChange={e => setF({ ...f, due: e.target.value })} /></label></div></details>}
     </fieldset><Warnings list={warnings} />
     {!members.length && !draft?.loop && <p className="twui-muted">{t('compose.noPeople')}</p>}
-    <div className="twlp-heading"><div className="twui-row">{draft ? <Button variant="ghost" disabled={busy} onClick={() => setDiscarding(true)}>{t('draft.discard')}</Button> : review ? <Button variant="ghost" disabled={busy} onClick={() => setReview(false)}>{t('compose.back')}</Button> : assist && <Button variant="ghost" disabled={busy || !f.body.trim()} onClick={preview}>{t('compose.manual')}</Button>}</div>
+    <div className="twlp-heading"><div className="twui-row">{draft ? <Button variant="danger" disabled={busy} onClick={() => setDiscarding(true)}>{t('draft.discard')}</Button> : review ? <Button variant="ghost" disabled={busy} onClick={() => setReview(false)}>{t('compose.back')}</Button> : assist && <Button variant="ghost" disabled={busy || !f.body.trim()} onClick={preview}>{t('compose.manual')}</Button>}</div>
       <Button variant="primary" busy={busy} disabled={review ? draft?.loop ? !f.body.trim() : !ready(f) || !members.length : !f.body.trim() || (assist && (Array.from(f.body.trim()).length > 2000 || !members.length))} onClick={() => review ? setConfirming(true) : assist ? void shape() : preview()}>{t(review ? 'compose.previewSend' : assist ? 'compose.organize' : 'compose.preview')}</Button></div>
     {!review && <p className="twui-muted twlp-send-hint">{t('compose.hint')}</p>}
     {confirming && <Confirm title={t('compose.reviewing')} description={t('compose.sendHint')}
@@ -373,9 +445,10 @@ function Composer({ members, assist, busy, initial, draft, run, base, opened, di
       onCancel={() => setConfirming(false)} onConfirm={() => void send()}>
       <p className="twui-muted">{t('toLabel')}: {draft?.loop ? personName(draft.loop.owner) : f.everyone ? t('members.everyone') : members.filter(m => f.to.includes(m.userId)).map(personName).join(', ')}</p>
       <div className="twlp-review-text">{!draft?.loop && <p><strong>{f.title.trim()}</strong></p>}<p className="twlp-text">{f.body.trim()}</p></div>
+      <Sources subject={subject} refs={refs} />
       <Warnings list={warnings} />
     </Confirm>}
-    {discarding && draft && <Confirm title={t('draft.discard')} description={t('lifecycle.discardHint')} confirmLabel={t('lifecycle.confirmDiscard')} cancelLabel={t('cancel')} busy={busy} onCancel={() => setDiscarding(false)} onConfirm={() => void run(async () => { await api.team('DELETE', at); discarded?.(); return true; })} />}
+    {discarding && draft && <Confirm confirmDanger title={t('draft.discard')} description={t('lifecycle.discardHint')} confirmLabel={t('lifecycle.confirmDiscard')} cancelLabel={t('cancel')} busy={busy} onCancel={() => setDiscarding(false)} onConfirm={() => void run(async () => { await api.team('DELETE', at); discarded?.(); return true; })} />}
   </section>;
 }
 
@@ -433,7 +506,6 @@ function LoopThread({ l, me, members, base, busy, run, handle, draft, draftsLoad
         ? [t('handoff.suggested', { action: plan.action.text }), ...plan.action.evidence.map(e => e.quote)].join('\n')
         : common('questions.noPlan')}</div>}
     </>}
-    {!l.archived && <AskActions reference={loopQuestion(common, l).trimEnd()} actions={['status']} />}
     <Sources subject={l.subject} refs={l.events[0]?.refs} />
     <Warnings list={l.unreadable ?? []} />
     <div className="twlp-thread-grid">
@@ -445,19 +517,19 @@ function LoopThread({ l, me, members, base, busy, run, handle, draft, draftsLoad
       </div>
       {isOpen(l) && (owner || asked) && <section className="twlp-compose" aria-label={t('lifecycle.next')}><div className="twlp-heading"><h3>{t(owner ? 'workspace.ownerAction' : 'workspace.responderAction')}</h3>{owner && l.state === 'awaiting' && agent.start && <Button disabled={busy} icon="bot" onClick={() => agent.start?.(loopQuestion(common, l, 'bring'))}>{common('questions.bringLabel')}</Button>}</div>
 
-        <div className="twui-row" role="group" aria-label={t('lifecycle.next')}>{(owner ? l.state === 'awaiting' ? ['complete', 'follow-up'] as const : ['complete'] as const : l.audience === 'members' ? ['reply', 'forward', 'decline'] as const : ['reply', 'decline'] as const).map(mode => <Button key={mode} variant={intent === mode ? 'secondary' : 'ghost'} disabled={busy} aria-pressed={intent === mode} onClick={() => select(mode)}>{t(`lifecycle.mode.${mode}`)}</Button>)}</div>
+        <div className="twui-row" role="group" aria-label={t('lifecycle.next')}>{(owner ? l.state === 'awaiting' ? ['complete', 'follow-up'] as const : ['complete'] as const : l.audience === 'members' ? ['reply', 'forward', 'decline'] as const : ['reply', 'decline'] as const).map(mode => <Button key={mode} variant="ghost" disabled={busy} aria-pressed={intent === mode} onClick={() => select(mode)}>{t(`lifecycle.mode.${mode}`)}</Button>)}</div>
         <fieldset disabled={busy || !draftsLoaded} className="twlp-editor">{intent === 'reply' && <Sources refs={draft?.refs} />}{intent === 'reply' && draft?.actor === 'agent' && <p className="twui-muted">{t('draft.inReply')}</p>}
           {intent === 'forward' && <label>{t('forwardTo')}<select className="twui-input" value={to} onChange={e => { setTo(e.target.value); setReview(null); }}><option value="">{t('compose.choose')}</option>{members.filter(m => m.userId !== l.owner.id && !l.participants.some(p => p.person.id === m.userId && p.role === 'responder')).map(m => <option value={m.userId} key={m.userId}>{personName(m)}</option>)}</select></label>}
           <textarea className="twui-input" rows={5} maxLength={20000} value={text} aria-label={t(`lifecycle.mode.${intent}`)} placeholder={t(`lifecycle.placeholder.${intent}`)} onChange={e => write(e.target.value)} />
         </fieldset>
-        <div className="twlp-heading"><div className="twui-row">{asked && agent.start && <Button disabled={busy} icon="bot" onClick={handle}>{common(`questions.${l.kind}Label`)}</Button>}{intent === 'reply' && draft && <Button variant="ghost" disabled={busy} onClick={() => setDiscarding(true)}>{t('draft.discard')}</Button>}</div><Button variant="primary" busy={busy} disabled={!canAct || !draftsLoaded} onClick={() => setReview(last)}>{t(`lifecycle.preview.${intent}`)}</Button></div>
+        <div className="twlp-heading"><div className="twui-row">{asked && agent.start && <Button disabled={busy} icon="bot" onClick={handle}>{common(`questions.${l.kind}Label`)}</Button>}{intent === 'reply' && draft && <Button variant="danger" disabled={busy} onClick={() => setDiscarding(true)}>{t('draft.discard')}</Button>}</div><Button variant="primary" busy={busy} disabled={!canAct || !draftsLoaded} onClick={() => setReview(last)}>{t(`lifecycle.preview.${intent}`)}</Button></div>
         {reviewing && <Confirm
           title={t(`lifecycle.preview.${intent}`)} description={t(`lifecycle.effect.${intent}`, { name: personName(members.find(m => m.userId === to) ?? { id: '', name: null, handle: '', image: null }) ?? '' })}
           confirmLabel={t(`lifecycle.confirm.${intent}`)} cancelLabel={t('compose.back')}
           busy={busy} confirmDisabled={!canAct || !draftsLoaded} onCancel={() => setReview(null)} onConfirm={() => void send()}>
           {text.trim() && <div className="twlp-review-text twlp-text">{text.trim()}</div>}
         </Confirm>}
-        {discarding && draft && <Confirm title={t('draft.discard')} description={t('lifecycle.discardHint')} confirmLabel={t('lifecycle.confirmDiscard')} cancelLabel={t('cancel')} busy={busy} onCancel={() => setDiscarding(false)} onConfirm={() => void run(async () => { await api.team('DELETE', `${base}/loop-drafts/${encoded(draft.id)}`); setTexts(old => ({ ...old, reply: '' })); setDiscarding(false); setReview(null); return true; })} />}
+        {discarding && draft && <Confirm confirmDanger title={t('draft.discard')} description={t('lifecycle.discardHint')} confirmLabel={t('lifecycle.confirmDiscard')} cancelLabel={t('cancel')} busy={busy} onCancel={() => setDiscarding(false)} onConfirm={() => void run(async () => { await api.team('DELETE', `${base}/loop-drafts/${encoded(draft.id)}`); setTexts(old => ({ ...old, reply: '' })); setDiscarding(false); setReview(null); return true; })} />}
       </section>}
 
     </div>
@@ -488,7 +560,7 @@ function InvitationDialog({ state, team, me, close }: { state: PanelState; team:
       <p className="twui-muted">{t('invitation.oneUse')}</p>
     </section> : <Button busy={busy} onClick={() => void run(async () => { setCreated(await api.team<Invitation & { token: string }>('POST', path, { body: {} })); })}>{t('invitation.create')}</Button>}
     {(failed || invites === null) && <p role="alert">{common('loops.failed')} <Button onClick={reload}>{common('common.retry')}</Button></p>}
-    {own.length > 0 && <details className="twlp-invite-history"><summary>{t('invitation.mine', { count: own.length })}</summary><ul>{own.map(i => <li key={i.id} className="twlp-heading"><span>{t('invites.expires', { at: new Date(i.expiresAt).toLocaleString(common.locale) })}</span><Button variant="ghost" disabled={busy} onClick={() => void run(async () => { await api.team('DELETE', `${path}/${encoded(i.id)}`); if (created?.id === i.id) setCreated(undefined); })}>{t('invites.revoke')}</Button></li>)}</ul></details>}
+    {own.length > 0 && <details className="twlp-invite-history"><summary>{t('invitation.mine', { count: own.length })}</summary><ul>{own.map(i => <li key={i.id} className="twlp-heading"><span>{t('invites.expires', { at: new Date(i.expiresAt).toLocaleString(common.locale) })}</span><Button variant="danger" disabled={busy} onClick={() => void run(async () => { await api.team('DELETE', `${path}/${encoded(i.id)}`); if (created?.id === i.id) setCreated(undefined); })}>{t('invites.revoke')}</Button></li>)}</ul></details>}
     <p className="twui-muted">{t('invitation.private')}</p>
   </Confirm>;
 }
@@ -620,6 +692,10 @@ const styles = `
 .twlp-examples{display:grid;gap:12px}
 .twlp-example{display:flex;flex-direction:column;gap:6px;border:0;border-radius:8px;text-align:left;color:inherit;background:transparent;padding:16px 8px;cursor:pointer}
 .twlp-note{display:flex;flex-direction:column;gap:8px;background:var(--twui-surface-muted);padding:20px;border-radius:12px}
+.twlp-source-edit{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px}
+.twlp-picker{display:grid;gap:4px;max-height:220px;overflow:auto;padding:6px;border:1px solid var(--twui-border);border-radius:10px}
+.twlp-picker>button{display:flex;align-items:center;gap:8px;text-align:left;overflow-wrap:anywhere;background:none;color:inherit;font:inherit;border:0;padding:8px;cursor:pointer}
+.twlp-picker>button:hover{background:var(--twui-hover)}
 .twlp-sources{display:grid;gap:8px;min-width:0;container-type:inline-size}
 .twlp-event>div:last-child{min-width:0}
 .twlp-event .twlp-sources{margin-top:8px}

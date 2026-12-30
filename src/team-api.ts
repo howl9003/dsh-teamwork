@@ -6,7 +6,7 @@
  * and what waits on the member with their seen marks, pass (`teamApiAllowed`), each by its method; anything else, and
  * the artifact view address, is refused before it leaves this computer.
  *
- * An artifact is shown the way the console shows it, in a sandboxed frame, but from this DSH's own web server: the
+ * An artifact is shown in a sandboxed frame from the plugin on desktop or DSH on the web: the
  * platform admits only the console as a frame's parent. `ArtifactViews` mints the platform's view address for a
  * version, keeps it under a random key, and serves its files at `/teamwork-a/{key}/{path}` with the platform's own
  * sandbox, so a page that is served here runs in an opaque origin and cannot reach DSH. The key is the capability: it
@@ -14,6 +14,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
 import { hostname } from 'node:os';
 import type { TeamworkClient } from './client.js';
 import type { PanelOps } from './panel.js';
@@ -22,6 +23,7 @@ import { say } from './messages.js';
 export type TeamApiMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 const segment = '(?!\\.{1,2}(?:/|$))[A-Za-z0-9._~-]{1,100}';
+const stateSegment = '(?!\\.{1,2}(?:/|$))[A-Za-z0-9_.-]{1,64}';
 const team = `teams/${segment}`;
 const allowed: Array<[TeamApiMethod[], RegExp]> = [
   // What waits on the member in every team, and the mark that says they looked (the amber dots, platform ADR 0107).
@@ -32,6 +34,10 @@ const allowed: Array<[TeamApiMethod[], RegExp]> = [
   [['GET'], new RegExp(`^${team}/configs$`)],
   [['GET'], new RegExp(`^${team}/artifacts$`)],
   [['GET'], new RegExp(`^${team}/artifacts/deleted$`)],
+  [['GET'], new RegExp(`^${team}/artifacts/${segment}/runtime$`)],
+  [['GET'], new RegExp(`^${team}/artifacts/${segment}/state:dictionary$`)],
+  [['GET', 'PUT', 'DELETE'], new RegExp(`^${team}/artifacts/${segment}/state/${stateSegment}(?:/${stateSegment}){0,7}$`)],
+  [['POST'], new RegExp(`^${team}/artifacts/${segment}/state:query$`)],
   [['POST'], new RegExp(`^${team}/artifacts/${segment}/archive$`)],
   [['DELETE'], new RegExp(`^${team}/artifacts/permanent/${segment}$`)],
   [['POST'], new RegExp(`^${team}/artifacts/deleted/${segment}/restore$`)],
@@ -150,7 +156,7 @@ export class ArtifactViews {
   }
 
   /** Answers `GET /teamwork-a/{key}/{path}`: the file through the platform, with its sandbox, or a 404 that says nothing. */
-  async serve(request: Request): Promise<Response> {
+  async serve(request: Request, desktopOrigin?: string): Promise<Response> {
     const pathname = new URL(request.url).pathname;
     const rest = pathname.slice(VIEW_PREFIX.length + 1);
     const slash = rest.indexOf('/');
@@ -158,6 +164,7 @@ export class ArtifactViews {
     const held = this.held.get(key);
     const active = () => !!held && this.held.get(key) === held && this.now() < held.until && this.source.allowed(held.teamId);
     if (!held || !active()) return gone();
+    if (desktopOrigin && held.parent !== DESKTOP_ORIGIN) return gone();
     const signal = AbortSignal.any([this.lifetime.signal, request.signal, AbortSignal.timeout(60000)]);
     // Relative addresses in the page resolve under the key only with the slash.
     if (slash < 0) return new Response(null, { status: 302, headers: { location: `${VIEW_PREFIX}/${key}/`, 'cache-control': 'no-store' } });
@@ -173,15 +180,31 @@ export class ArtifactViews {
       const ask: Record<string, string> = {};
       const tag = request.headers.get('if-none-match');
       if (tag) ask['if-none-match'] = tag;
-      const target = new URL(file, held.upstream.url).href;
-      if (!target.startsWith(held.upstream.url)) return gone();
+      // The page runtime the platform injects is served at the origin root (`/_rt/{digest}.js`), beside rather
+      // than inside the view address. Fetch that one kind of root file, and keep every artifact file under its view.
+      const runtime = /^_rt\/[0-9a-f]{64}\.js$/.test(file);
+      const target = runtime ? new URL('/' + file, held.upstream.url).href : new URL(file, held.upstream.url).href;
+      if (!runtime && !target.startsWith(held.upstream.url)) return gone();
       const got = await this.source.fetch(target, { headers: ask, signal });
       if (!active() || (got.status !== 200 && got.status !== 304)) { await got.body?.cancel(); return gone(); }
       const headers = new Headers();
       for (const name of ['content-type', 'content-length', 'etag']) { const value = got.headers.get(name); if (value) headers.set(name, value); }
-      sandbox(headers, got.headers.get('content-security-policy'), held.parent);
+      const policy = got.headers.get('content-security-policy');
+      sandbox(headers, desktopOrigin && policy ? policy.replaceAll(held.upstream.url, `${desktopOrigin}${VIEW_PREFIX}/${key}/`) : policy, held.parent);
+      if (desktopOrigin) headers.set('access-control-allow-origin', 'null');
       if (request.method === 'HEAD' || got.status === 304) { await got.body?.cancel(); return new Response(null, { status: got.status, headers }); }
-      return new Response(got.body, { status: got.status, headers });
+      const html = (got.headers.get('content-type') ?? '').toLowerCase().startsWith('text/html');
+      if (!html) return new Response(got.body, { status: got.status, headers });
+      // The platform puts its runtime script at the origin root. Inside this DSH's view it has to stay under the
+      // view's key, where this route can fetch it and the profile can run the page's data bridge.
+      const page = Buffer.from(await got.arrayBuffer());
+      const original = page.toString('latin1');
+      const rewritten = original.replace(/(<script\b[^>]*\bsrc=)(["'])\/_rt\/([^"'\s>]+)\2/gi,
+        (_tag, head, quote, file) => `${head}${quote}_rt/${file}${quote}`);
+      if (rewritten === original) return new Response(page, { status: got.status, headers });
+      headers.delete('content-length');
+      headers.set('content-length', String(Buffer.byteLength(rewritten, 'latin1')));
+      return new Response(Buffer.from(rewritten, 'latin1'), { status: got.status, headers });
     } catch {
       return gone();
     }
@@ -189,11 +212,72 @@ export class ArtifactViews {
 }
 
 /**
- * The desktop app's own pages. Its panel frames `/teamwork-a/` on this DSH's web server from here, so without it in
+ * The desktop app's own pages. Its panel frames `/teamwork-a/` from here, so without it in
  * `frame-ancestors` the browser refuses every artifact and the frame stays blank. `URL.origin` is `null` for this
  * scheme, so it is named whole.
  */
 const DESKTOP_ORIGIN = 'dsh-app://app';
+
+// DSH rejects cross-site iframe requests before invoking registered resources. Only
+// desktop frames use this loopback origin; it exposes no DSH routes or credentials.
+export function desktopPreview(views: ArtifactViews) {
+  let ready: Promise<string> | undefined;
+  const server = createServer(async (req, res) => {
+    const abort = new AbortController();
+    res.on('close', () => abort.abort());
+    res.on('error', () => abort.abort());
+    try {
+      const host = `127.0.0.1:${req.socket.localPort}`;
+      if (req.headers.host !== host || !req.url?.startsWith(`${VIEW_PREFIX}/`) || !['GET', 'HEAD'].includes(req.method ?? '')) {
+        res.writeHead(404).end(); return;
+      }
+      const origin = `http://${host}`;
+      const url = new URL(origin + req.url);
+      if (!url.pathname.startsWith(`${VIEW_PREFIX}/`)) { res.writeHead(404).end(); return; }
+      const tag = req.headers['if-none-match'];
+      const response = await views.serve(new Request(url, { method: req.method, signal: abort.signal, headers: tag ? { 'if-none-match': tag } : {} }), origin);
+      response.headers.forEach((value, name) => res.setHeader(name, value));
+      res.writeHead(response.status);
+      if (!response.body) { res.end(); return; }
+      const reader = response.body.getReader();
+      try {
+        while (!abort.signal.aborted && !res.destroyed) {
+          const { done, value } = await reader.read();
+          if (done || abort.signal.aborted || res.destroyed) break;
+          if (res.write(value)) continue;
+          await new Promise<void>((resolve) => {
+            const wake = () => {
+              res.off('drain', wake); res.off('close', wake); res.off('error', wake);
+              abort.signal.removeEventListener('abort', wake);
+              resolve();
+            };
+            res.once('drain', wake); res.once('close', wake); res.once('error', wake);
+            abort.signal.addEventListener('abort', wake, { once: true });
+          });
+        }
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
+        if (abort.signal.aborted || res.destroyed) res.destroy();
+        else if (!res.writableEnded) res.end();
+      }
+    } catch { res.destroy(); }
+  });
+  return {
+    origin(parent?: string) {
+      if (webOrigin(parent) !== DESKTOP_ORIGIN) return undefined;
+      return ready ??= new Promise<string>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', () => {
+          const addr = server.address();
+          if (addr && typeof addr !== 'string') resolve(`http://127.0.0.1:${addr.port}`);
+          else reject(new Error('Preview unavailable'));
+        }).unref();
+      });
+    },
+    close() { server.close(); server.closeAllConnections(); },
+  };
+}
 
 /** The origin of the page that frames a view: a web page's, the desktop app's, or nothing for any other address. */
 function webOrigin(address: string | undefined) {

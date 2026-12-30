@@ -7,13 +7,14 @@ import { TeamIcon } from './TeamIcon.js';
 import { pickLocale, type Locale } from '../locale.js';
 import type { PanelCatalogItem, PanelLocalPlugin, PanelPairingOffer, PanelPerson, PanelPhone, PanelPlugin, PanelSharePreview, PanelLocalMcp, PanelLocalSkill, PanelSkillPreview, PanelSkill, PanelSignOutPreview, PanelState, PanelProfile, PanelSummary, PanelTeamUsage, PluginState } from '../panel.js';
 import { api, setRequestLocale } from './api.js';
+import { directoryCards } from './connector-directory.js';
 import { describe } from './request-error.js';
 import { knowledgeUpdates, navSignal, setAttentionIdentity, useAttention, waitsOn } from './attention.js';
 import { currentSessionTracker, PANEL_ID, workspaceAt, openTeamDraft, type Host } from './host.js';
 import { TeamDirectoryPicker } from './TeamDirectoryPicker.js';
 import { LocalDirectoryPath } from './LocalDirectoryPath.js';
 import { useT, Words, words, type PanelMessage, type Translate } from './messages.js';
-import { ActionMenu, Agent, ago, Byline, open, personName, useRead, type AgentEntry, type MenuAction } from './common.js';
+import { ActionMenu, Agent, ago, Byline, HeaderSearch, open, personName, useRead, type AgentEntry, type MenuAction } from './common.js';
 import { RowsSkeleton, DocumentSkeleton, TeamIdentitySkeleton, NavAccountSkeleton, NavItemsSkeleton } from './Loading.js';
 import { HomeArtifacts, TeamArtifacts, type ArtifactView } from './Artifacts.js';
 import { HomeKnowledge, useKnowledgeDirectory, SpaceHeaderMeta, TeamKnowledgeBrowser, type KnowledgePlace, type KnowledgeView } from './Knowledge.js';
@@ -417,10 +418,10 @@ export function TeamworkPanel({ host: dsh, initialTeamId }: { host: Host; initia
         meta={shown === 'loops' ? t('loopPage.solo.description') : shown === 'usage' ? t('team.usageScope') : shown === 'artifacts' ? t('artifacts.lead') : knowledgeHere ? (loadingSpace ? <span className="twui-kb-space-meta" aria-hidden="true"><Skeleton width={68} height={12} /><Skeleton width={104} height={12} /></span> : spacePage ? <SpaceHeaderMeta space={spacePage} /> : t('knowledge.lead')) : isTab(shown) ? t(`resources.lead.${shown}`) : shown === 'home' ? t('home.description') : shown === 'settings' || shown === 'choose' ? undefined : browsed?.name}
         actions={spaceLanding ? (loadingSpace ? <div className="twui-row twui-kb-space-actions" aria-hidden="true">
           <Skeleton width={84} height={32} /><Skeleton width={96} height={32} /><Skeleton width={56} height={32} />
-        </div> : spacePage?.canEdit ? <div className="twui-row twui-kb-space-actions" ref={setSpaceActions} /> : undefined) : shown === 'loops' ? <div ref={setLoopActions} /> : shown === 'usage' ? <Button size="sm" variant="ghost" icon="refresh" onClick={() => setUsageRevision(n => n + 1)}>{t('sync.refresh')}</Button> : shown === 'home' ? <>
+        </div> : spacePage ? <div className="twui-row twui-kb-space-actions" ref={setSpaceActions} /> : undefined) : shown === 'loops' ? <div className="twui-row twui-loop-actions" ref={setLoopActions} /> : shown === 'usage' ? <Button size="sm" variant="ghost" icon="refresh" onClick={() => setUsageRevision(n => n + 1)}>{t('sync.refresh')}</Button> : shown === 'home' ? <>
           <Button size="sm" variant="ghost" icon="smartphone" onClick={() => { if (!settingsWindow.open('devices')) openSettings('devices'); }}>{t('home.remoteAccess')}</Button>
           {browsed && <Button size="sm" variant="ghost" trailingIcon="external" onClick={() => open(`${browsed.consoleUrl}/overview`)}>{t(browsed.role === 'admin' ? 'teams.manage' : 'teams.view')}</Button>}
-        </> : shown === 'artifacts' && artifactView.kind === 'list' && !!state.teams.length ? <><Input className="twui-header-search" icon="search" type="search" value={artifactQuery} onChange={e => setArtifactQuery(e.target.value)} placeholder={t('artifacts.filter')} aria-label={t('artifacts.filter')} /><div ref={setArtifactLayoutTarget} /></>
+        </> : shown === 'artifacts' && (artifactView.kind === 'list' || artifactView.kind === 'deleted') && !!state.teams.length ? <><HeaderSearch label={t(artifactView.kind === 'deleted' ? 'resource.search' : 'artifacts.filter')} value={artifactQuery} onChange={setArtifactQuery} /><div ref={setArtifactLayoutTarget} /></>
           : isTab(shown) && !!state.teams.length ? <Input className="twui-header-search" icon="search" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder={t('search.placeholder')} aria-label={t('search.label')} /> : undefined}
         navHead={<TeamSwitcher state={state} team={team} waiting={state.teams.filter(x => waitsOn(attention.get(x.id))).map(x => x.id)} selectTeam={selectTeam} collapse={() => changeNav(true)} expand={() => changeNav(false)} />}
         // The web console's Workspace group, in its order (Home, Loops, Artifacts, Knowledge, My usage), then below a
@@ -997,10 +998,10 @@ function SignOutAction({ run }: { run: Run }) {
     setBusy(false);
   };
   return <div className="twui-stack twui-sign-out">
-    <div className="twui-sign-out-actions"><Button variant="danger" icon="logout" disabled={busy} aria-expanded={confirm} onClick={() => setConfirm(open => !open)}>
+    <div className="twui-sign-out-actions"><Button variant="danger" disabled={busy} aria-expanded={confirm} onClick={() => setConfirm(open => !open)}>
       {t('account.signOut')}
     </Button></div>
-    {confirm && <Confirm
+    {confirm && <Confirm confirmDanger
       tone="warning"
       title={t('account.signOutTitle')}
       description={t('account.signOutBody')}
@@ -1510,18 +1511,11 @@ function SkillCard({ item, server, team, teamName, run }: { item: PanelCatalogIt
 /** An optional first sign-in is not an outage. Only expired access and name conflicts warn. */
 const waitingConnector = (item: PanelLocalMcp) => item.access === 'reconnect' || item.access === 'held_out';
 
-/**
- * The Connectors page (src/team-connectors.ts): every connector the member sees in this team, which the Teamwork
- * service runs with each member's own account and which reach sessions bound to this team, each with the member's
- * state and, where something is theirs to do, a link to that connector on the service's page; then the servers in this
- * DSH's own MCP settings.
- */
 function ConnectorsPage({ team, server, query }: { team: string; server: string; query: string }) {
   const t = useT();
   const [list, reload] = useRead(() => api.localMcp(), [team, server]);
   if (list === undefined) return <RowsSkeleton count={3} />;
-  const shown = (list?.servers ?? []).filter(item => found(query, item.title ?? item.name, item.name, item.url, item.command));
-  const connectors = shown.filter(item => item.team === team), own = shown.filter(item => !item.team);
+  const connectors = (list?.servers ?? []).filter(item => item.team === team && found(query, item.title, item.name));
   const page = `${server}/teams/${encodeURIComponent(team)}/connectors`;
   const manage = list?.connectors
     ? <a className="twui-btn" data-variant="ghost" data-size="sm" href={page} target="_blank" rel="noopener noreferrer">{t('connectors.manage')}</a>
@@ -1538,7 +1532,7 @@ function ConnectorsPage({ team, server, query }: { team: string; server: string;
     {list === null && <Notice tone="warning">{t('mcpLocal.failed')} <Button size="sm" variant="ghost" onClick={reload}>{t('common.retry')}</Button></Notice>}
     {waiting > 0 && <Notice tone="warning">{t('connectors.waiting', { count: waiting })}</Notice>}
     <section className="twui-resource-list twui-resource-group" aria-labelledby="teamwork-team-connectors">
-      <SectionTitle id="teamwork-team-connectors" title={t('connectors.title')} action={manage}>{t(list?.connectors ? 'connectors.hint' : 'connectors.unserved')}</SectionTitle>
+      <SectionTitle id="teamwork-team-connectors" title={t('connectors.title')} action={manage}>{!list?.connectors && t('connectors.unserved')}</SectionTitle>
       {list?.connectors && (!connectors.length ? <p className="twui-status-line">{t(query ? 'empty.noMatch' : 'connectors.empty')}</p>
         : <Table label={t('connectors.title')} columns={[t('local.column.name'), t('connectors.column.owner'), t('local.column.status')]}>
           {connectors.map(item => <TableRow key={item.id ?? item.name} icon="mcp" title={item.title ?? item.name}
@@ -1546,14 +1540,31 @@ function ConnectorsPage({ team, server, query }: { team: string; server: string;
             detail={<span>{t(item.owner === 'me' ? 'connectors.mine' : 'connectors.team')}</span>} status={status(item)} actions={action(item)} />)}
         </Table>)}
     </section>
-    <section className="twui-resource-list twui-resource-group" aria-labelledby="teamwork-local-mcp">
-      <SectionTitle id="teamwork-local-mcp" title={t('mcpLocal.title')}>{t('mcpLocal.hint')}</SectionTitle>
-      {!own.length ? <p className="twui-status-line">{t(query ? 'empty.noMatch' : 'mcpLocal.empty')}</p>
-        : <LocalTable label={t('mcpLocal.title')}>{own.map(local => <TableRow key={local.name} icon="mcp" title={local.name}
-          detail={<span title={local.transport === 'stdio' ? local.command : local.url}>{local.transport === 'stdio' ? local.command : local.url}</span>}
-          status={<Badge tone={mcpLocalTone[local.state]} dot>{t(`mcpLocal.state.${local.state}`)}</Badge>} />)}</LocalTable>}
-    </section>
+    {list?.connectors && <ConnectorDirectory page={page} query={query} />}
   </>;
+}
+
+function ConnectorDirectory({ page, query }: { page: string; query: string }) {
+  const t = useT();
+  const [entries, reload] = useRead(() => api.connectorDirectory(), [page]);
+  if (entries === undefined) return <RowsSkeleton count={3} />;
+  if (entries === null) return <Notice tone="warning">{t('connectors.directoryFailed')} <Button size="sm" variant="ghost" onClick={reload}>{t('common.retry')}</Button></Notice>;
+  if (!entries.length) return null;
+  const shown = directoryCards(entries, t.locale, query);
+  return <section className="twui-resource-list twui-resource-group" aria-labelledby="teamwork-connector-directory">
+    <SectionTitle id="teamwork-connector-directory" title={t('connectors.directory')} />
+    {!shown.length ? <p className="twui-status-line">{t('empty.noMatch')}</p> :
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gridAutoRows: '1fr', gap: 12 }}>
+        {shown.map(entry => <a key={entry.id} className="twui-item" data-clickable="" href={`${page}?entry=${encodeURIComponent(entry.id)}`} target="_blank" rel="noopener noreferrer"
+          style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: 16, color: 'inherit', textDecoration: 'none' }}>
+          {entry.icon && <img width={28} height={28} src={entry.icon} alt="" style={{ objectFit: 'contain' }} />}
+          <span style={{ display: 'grid', minWidth: 0, gap: 4, overflowWrap: 'anywhere' }}>
+            <strong title={entry.title} style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{entry.title}</strong>
+            <span title={entry.description} style={{ color: 'var(--twui-fg-muted)', fontSize: 13, lineHeight: '20px', height: 40, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }}>{entry.description}</span>
+          </span>
+        </a>)}
+      </div>}
+  </section>;
 }
 
 const mcpLocalTone: Record<PanelLocalMcp['state'], 'success' | 'warning' | 'danger' | 'neutral'> = {
@@ -1656,7 +1667,7 @@ function PluginCard({ item, local, team, teamName, server, run }: {
           : <Badge tone="success" dot>{t('catalog.installed')}</Badge>
         : item.installed && <Badge tone="warning" dot>{t('plugins.added')}</Badge>}
       primary={!local && !item.withdrawn ? <Button size="sm" icon="plus" onClick={() => setStep('install')}>{t('more.install')}</Button>
-        : replaceable ? <Button size="sm" onClick={() => setStep('replace')}>{t('plugins.replace')}</Button>
+        : replaceable ? <Button size="sm" variant="danger" onClick={() => setStep('replace')}>{t('plugins.replace')}</Button>
         : actionButton(shared.follow)}
       menu={[
         ...(!local || replaceable) && shared.follow ? [shared.follow] : [],
@@ -1727,7 +1738,7 @@ function LocalPluginRow({ local, item, state, team, teamName, run }: {
       </>}
       actions={!step && <>
         {offer && <Button size="sm" icon="plus" disabled={!local.shareable} onClick={() => setStep('share')}>{t(offer)}</Button>}
-        <Button variant="ghost" size="sm" onClick={() => setStep('uninstall')}>{t('catalog.uninstall')}</Button>
+        <Button variant="danger" size="sm" onClick={() => setStep('uninstall')}>{t('catalog.uninstall')}</Button>
         <Switch checked={local.enabled} label={t('plugins.enabled', { name: local.title })} disabled={toggling}
           onChange={enabled => { setToggling(true); void run(() => api.setPluginEnabled(local.name, enabled), result => result.message).finally(() => setToggling(false)); }} />
       </>}
@@ -1986,7 +1997,7 @@ function NativeWeb({ state, busy, perform }: {
       below={confirming && <Confirm title={t('phones.webEnableTitle')} description={t('phones.webEnableBody')} confirmLabel={t('phones.webEnable')} cancelLabel={t('common.cancel')}
           busy={busy === 'native-web'} onConfirm={() => set(true)} onCancel={() => setConfirming(false)} />}
       >
-      {enabled && <Button size="sm" disabled={!!busy} busy={busy === 'native-web-disconnect'} onClick={disconnect}>{t('phones.webDisconnect')}</Button>}
+      {enabled && <Button variant="danger" size="sm" disabled={!!busy} busy={busy === 'native-web-disconnect'} onClick={disconnect}>{t('phones.webDisconnect')}</Button>}
       {/* On asks first, so the switch stays off until that is confirmed; off takes effect at once. */}
       <Switch checked={enabled} label={t('phones.webTitle')} disabled={!!busy || confirming || (!enabled && !!blocked)}
         onChange={on => { if (on) setConfirming(true); else set(false); }} />
@@ -2033,7 +2044,7 @@ function OwnerPin({ enabled, busy, perform }: {
         </form>
         <p className="twui-setting-desc" style={{ marginTop: 8 }}>{t('phones.pinChangeNote')}</p>
       </>}
-      {turningOff && <Confirm tone="warning" title={t('phones.pinDisableTitle')} description={t('phones.pinDisableBody')} confirmLabel={t('phones.pinDisable')} cancelLabel={t('phones.pinCancel')}
+      {turningOff && <Confirm confirmDanger tone="warning" title={t('phones.pinDisableTitle')} description={t('phones.pinDisableBody')} confirmLabel={t('phones.pinDisable')} cancelLabel={t('phones.pinCancel')}
           busy={busy === 'pin'} onConfirm={off} onCancel={() => setTurningOff(false)} />}
       </>}
       >
@@ -2041,7 +2052,7 @@ function OwnerPin({ enabled, busy, perform }: {
         <Button size="sm" variant={enabled ? 'secondary' : 'primary'} disabled={!!busy} onClick={() => setEditing(true)}>
           {t(enabled ? 'phones.pinChange' : 'phones.pinEnable')}
         </Button>
-        {enabled && <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setTurningOff(true)}>{t('phones.pinDisable')}</Button>}
+        {enabled && <Button size="sm" variant="danger" disabled={!!busy} onClick={() => setTurningOff(true)}>{t('phones.pinDisable')}</Button>}
       </>}
     </SettingRow>
   );
@@ -2177,7 +2188,7 @@ function Phones({ state, run }: { state: PanelState; run: Run }) {
                 <td className="twui-device-activity">{deviceLine(t, phone, phone.lastUsedAt ? t('phones.lastUsed', { time: shortTime(t, phone.lastUsedAt) }) : t('phones.pairedAt', { time: shortTime(t, phone.createdAt) }))}</td>
                 <td><div className="twui-device-actions">{connected && <>
                   {!phone.verified && <Button size="sm" disabled={!!busy || pairing} onClick={() => void pair()}>{t('phones.repairAction')}</Button>}
-                  <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setRevoking(phone)}>{t('phones.unpair')}</Button>
+                  <Button size="sm" variant="danger" disabled={!!busy} onClick={() => setRevoking(phone)}>{t('phones.unpair')}</Button>
                 </>}</div></td>
               </tr>
             ))}</tbody>
@@ -2185,7 +2196,7 @@ function Phones({ state, run }: { state: PanelState; run: Run }) {
         </div>
       </DetailSection>}
       {revoking && (
-        <Confirm tone="warning" title={t('phones.unpairTitle', { device: revoking.deviceName })} description={t('phones.unpairBody')}
+        <Confirm confirmDanger tone="warning" title={t('phones.unpairTitle', { device: revoking.deviceName })} description={t('phones.unpairBody')}
           confirmLabel={t('phones.unpair')} cancelLabel={t('common.cancel')}
           busy={!!busy}
           onCancel={() => setRevoking(undefined)}

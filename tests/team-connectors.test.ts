@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { TeamConnector } from '../src/client.js';
+import { TeamworkClient, type TeamConnector } from '../src/client.js';
 import { TeamConnectors, TOKEN_CREDENTIAL } from '../src/team-connectors.js';
-import type { Credentials, McpManager, SessionMcpRegister } from '../src/team-connectors.js';
+import type { Credentials, SessionMcpRegister } from '../src/team-connectors.js';
 
 const endpoint = 'https://teamwork.example.com';
 const connector = (id: string, name: string, connectedAt = '2026-12-14T00:00:00Z', url = `${endpoint}/api/mcp/teams/team-1/connectors/${id}`): TeamConnector =>
@@ -28,7 +28,34 @@ function fakes() {
   return { store, writes, credentials, scope };
 }
 
+import { directoryCards } from '../src/web/connector-directory.js';
+
 describe('team connectors', () => {
+  it('switches display language without refetching, searches both languages and falls back per field', async () => {
+    const entry = { id: 'docs', title: 'Docs', description: 'Documents' };
+    const client = new TeamworkClient(endpoint, '/unused/cache.json', async () => Response.json({ entries: [
+      { ...entry, i18n: { 'zh-CN': { title: '文档', description: '在线编辑', url: 'ignored' }, en: { title: 'Cloud Docs' } } },
+    ] }));
+    await client.useToken('token');
+    const rows = await client.connectorDirectory();
+    expect(rows[0]?.i18n?.['zh-CN']).toEqual({ title: '文档', description: '在线编辑' });
+    expect(directoryCards(rows, 'zh-CN', 'CLOUD')[0]).toMatchObject({ title: '文档', description: '在线编辑' });
+    expect(directoryCards(rows, 'en', '编辑')[0]).toMatchObject({ title: 'Cloud Docs', description: 'Documents' });
+    expect(directoryCards([entry], 'zh-CN', '')).toEqual([entry]);
+    expect(directoryCards(rows, 'en', 'missing')).toEqual([]);
+  });
+  it('reads only directory display fields from the signed-in server without following redirects', async () => {
+    const entry = { id: 'notion', title: 'Notion', description: 'Documents' };
+    const client = new TeamworkClient(endpoint, '/unused/cache.json', async (url, init) => {
+      expect(url).toBe(`${endpoint}/api/connectors/directory`);
+      expect(init?.redirect).toBe('error');
+      expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer token');
+      return Response.json({ entries: [{ ...entry, icon: 'https://external.example/logo', url: 'https://external.example/mcp' }] });
+    });
+    await client.useToken('token');
+    expect(await client.connectorDirectory()).toEqual([entry]);
+  });
+
   it('attach in their own team\'s preset scope only, with the token by reference', async () => {
     const f = fakes();
     const connectors = new TeamConnectors(() => {});
@@ -46,14 +73,25 @@ describe('team connectors', () => {
     expect(JSON.stringify([...a.attached.values(), ...b.attached.values()])).not.toContain('tok-1');
   });
 
-  it('send the token only to the server that issued it', async () => {
+  it('uses the signed-in proxy for loopback aliases and ignores arbitrary advertised URLs', async () => {
     const f = fakes();
     const connectors = new TeamConnectors(() => {});
     const a = f.scope();
     connectors.attachSession('team-1', a.register);
     connectors.attach(f.credentials);
-    await connectors.refresh('tok-1', endpoint, async () => ({ 'team-1': [connector('c1', 'github', undefined, 'https://elsewhere.example.com/mcp')] }));
+    const login = 'http://127.0.0.1:3800';
+    const list = async () => ({ 'team-1': [
+      connector('c1', 'notion', undefined, 'http://localhost:3800/api/mcp/teams/team-1/connectors/c1'),
+      connector('c2', 'github', undefined, 'https://elsewhere.example.com/mcp?redirect=1'),
+    ] });
+    await connectors.refresh('tok-1', login, list);
+    expect(connectors.local().servers.map(server => server.name)).toEqual(['notion', 'github']);
+    expect(a.attached.get('notion')?.url).toBe(`${login}/api/mcp/teams/team-1/connectors/c1`);
+    expect(a.attached.get('github')?.url).toBe(`${login}/api/mcp/teams/team-1/connectors/c2`);
+    await connectors.refresh('tok-2', endpoint, async () => undefined);
     expect(a.attached.size).toBe(0);
+    await connectors.refresh('tok-2', endpoint, list);
+    expect(a.attached.get('notion')?.url).toBe(`${endpoint}/api/mcp/teams/team-1/connectors/c1`);
   });
 
   it('attach a connector anew when it is connected again, and keep it through an unreachable server', async () => {
@@ -121,28 +159,22 @@ describe('team connectors', () => {
     expect(a.attached.size).toBe(0);
   });
 
-  it('list the member\'s own servers without their headers, then every connector, and whether the server runs them', async () => {
+  it('lists only Teamwork connectors with their session status', async () => {
     const f = fakes();
     const connectors = new TeamConnectors(() => {});
-    const manager: McpManager = {
-      list: () => [{ name: 'local-docs', status: { state: 'connected' } }, { name: 'github', status: { state: 'reconnecting' } }],
-      config: { servers: { get: () => ({ 'local-docs': { transport: 'streamable-http', url: 'https://docs.example.com/mcp', headers: { Authorization: 'Bearer secret' } } }) } },
-    };
-    connectors.attachManager(manager);
     connectors.attach(f.credentials);
     const a = f.scope();
-    connectors.attachSession('team-1', a.register, name => manager.list().find(view => view.name === name)?.status);
-    expect(connectors.local()).toEqual({ servers: [{ name: 'local-docs', transport: 'streamable-http', url: 'https://docs.example.com/mcp', command: '', state: 'connected' }], connectors: false });
+    connectors.attachSession('team-1', a.register, () => ({ state: 'reconnecting' }));
+    expect(connectors.local()).toEqual({ servers: [], connectors: false });
     await connectors.refresh('tok-1', endpoint, async () => ({ 'team-1': [connector('c1', 'github')], 'team-2': [{ ...connector('c2', 'linear'), owner: 'me' }] }));
     expect(connectors.local()).toEqual({ connectors: true, servers: [
-      { name: 'local-docs', transport: 'streamable-http', url: 'https://docs.example.com/mcp', command: '', state: 'connected' },
-      { name: 'github', transport: 'streamable-http', url: '', command: '', team: 'team-1', owner: 'team', id: 'c1', title: 'github', access: 'connected', state: 'connecting' },
-      { name: 'linear', transport: 'streamable-http', url: '', command: '', team: 'team-2', owner: 'me', id: 'c2', title: 'linear', access: 'connected', state: 'closed' },
+      { name: 'github', team: 'team-1', owner: 'team', id: 'c1', title: 'github', access: 'connected', state: 'connecting' },
+      { name: 'linear', team: 'team-2', owner: 'me', id: 'c2', title: 'linear', access: 'connected', state: 'closed' },
     ] });
     // A server that could not be asked keeps what it said; one with no connectors (a 404) says so.
     await connectors.refresh('tok-1', endpoint, async () => undefined);
     expect(connectors.local().connectors).toBe(true);
     await connectors.refresh('tok-1', endpoint, async () => null);
-    expect(connectors.local()).toEqual({ servers: [expect.objectContaining({ name: 'local-docs' })], connectors: false });
+    expect(connectors.local()).toEqual({ servers: [], connectors: false });
   });
 });

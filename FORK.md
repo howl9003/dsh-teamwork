@@ -1,6 +1,6 @@
 # Hardened local-first fork
 
-This repository is an unofficial fork of [`dsh-teamwork/dsh-teamwork`](https://github.com/dsh-teamwork/dsh-teamwork), based on upstream commit `1b4c067a6f0d16440360586750f0b35a91ae5f18` (release 0.40.0).
+This repository is an unofficial fork of [`dsh-teamwork/dsh-teamwork`](https://github.com/dsh-teamwork/dsh-teamwork), based on upstream release `v0.40.8` (commit `64bf6adfeb03284a6ed732da900e91dd084fcc60`). The hardening changes were originally prepared against upstream release `0.40.0`.
 
 It is **not affiliated with or endorsed by Shushuo Ltd**. DSH Teamwork and its whale mark are upstream trademarks; see `NOTICE`. This fork is published from `howl9003/dsh-teamwork` for private/self-hosted use. Before distributing a rebranded package, replace the upstream name, whale artwork and package identity as required by `NOTICE`.
 

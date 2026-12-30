@@ -108,6 +108,18 @@ describe('@dsh-teamwork/ui', () => {
     expect(css).toContain('--twui-fg: var(--dsw-alias-label-primary,');
   });
 
+  it('keeps tools bare and reserves the outline for an explicit secondary control', () => {
+    const { container } = render(<>
+      <Button icon="search" aria-label="Search" size="sm" />
+      <Button icon="messageSquare">Ask</Button>
+      <Button variant="secondary" trailingIcon="chevronDown">Team</Button>
+      <Button variant="primary">Publish</Button>
+    </>);
+    const buttons = [...container.querySelectorAll('button')];
+    expect(buttons.map(button => button.dataset.variant)).toEqual(['ghost', 'ghost', 'secondary', 'primary']);
+    expect(buttons.map(button => button.hasAttribute('data-icon-only'))).toEqual([true, false, false, false]);
+  });
+
   it('disables a busy button so an action cannot run twice', () => {
     const { container } = render(<Button busy onClick={() => { throw new Error('clicked'); }}>Save</Button>);
     const button = container.querySelector('button')!;
@@ -188,6 +200,18 @@ describe('@dsh-teamwork/ui', () => {
     rerender(<SegmentedTabs label="Lists" items={items} value="shared" onChange={v => picked.push(v)} />);
     expect(tabs()[1]!.getAttribute('aria-selected')).toBe('true');
     expect(container.querySelector<HTMLElement>('.twui-segmented-indicator')!.style.transform).toBe('translateX(100%)');
+  });
+
+  it('keeps toolbar hints below the host title bar and inside the panel edge', () => {
+    const { container } = render(<div className="twui-shell"><Button title="Grid" icon="refresh" /></div>);
+    const button = container.querySelector('button')!;
+    button.parentElement!.closest('.twui-shell')!.getBoundingClientRect = () => new DOMRect(100, 60, 400, 300);
+    button.getBoundingClientRect = () => new DOMRect(478, 68, 20, 20);
+    act(() => button.dispatchEvent(pointer('pointerover', 'mouse')));
+    const hint = document.querySelector<HTMLElement>('[role="tooltip"]')!;
+    expect(hint.dataset.side).toBe('bottom');
+    expect(hint.style.top).toBe('96px');
+    expect(parseFloat(hint.style.left) + hint.getBoundingClientRect().width).toBeLessThanOrEqual(488);
   });
 
   it('a title shows as a tooltip bubble on mouse hover and keyboard focus, never from touch, and describes its control', () => {

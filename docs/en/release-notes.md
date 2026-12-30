@@ -1,5 +1,41 @@
 # Release notes
 
+## 0.40.8
+
+- Connector titles and descriptions follow the panel language when the server provides translations. Search in English or Chinese without switching languages.
+
+## 0.40.7
+
+- Updated English and Chinese panel text, guides and package descriptions to explain how teams can use shared models, cite knowledge and share reports for review.
+
+## 0.40.6
+
+- Browse and search the Teamwork connector directory instead of the local MCP inventory. Connector links open on the signed-in service, and team proxy URLs follow the signed-in endpoint.
+- Toolbar hints stay within the plugin panel, away from the host title bar.
+
+## 0.40.5
+
+- Teamwork's connector guidance no longer restricts public or independently authorized API calls. It still prohibits extracting team connector credentials or bypassing explicit denials.
+
+## 0.40.4
+
+- Preview and jump to earlier conversation turns from Teamwork Web without changing the phone's history cursor. The plugin indexes turns incrementally and yields during long scans.
+
+## 0.40.3
+
+- Shared-data pages in the DSH panel now detect their declared state through the artifact's state dictionary. The console-only runtime route refused the plugin token, so 0.40.2 still showed a data read error.
+- Shared-page previews no longer use the Node 24.22 stream pipe path that could stop the DSH host with an internal assertion when a preview closed.
+
+## 0.40.2
+
+- Shared-data pages now load their Teamwork data runtime inside the DSH panel, so dashboards can read and update shared page records as the signed-in viewer.
+
+## 0.40.1
+
+- Fixed a “forbidden” error when opening shared pages in DeepSeek Harness Desktop.
+- Search from the top right of shared pages, knowledge spaces and loops. Results now include matches beyond the first page, and read-only spaces have search too.
+- Floating actions now appear only on documents and shared pages, with just Ask DSH and Summarize. The header separates save status from the details and more buttons.
+
 ## 0.40.0
 
 - Ask questions in your local team workspace. When a knowledge page is pinned to a version, answers use that version. You can still request a cited reply through Loop separately.

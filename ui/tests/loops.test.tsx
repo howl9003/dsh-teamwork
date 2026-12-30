@@ -9,7 +9,7 @@ import { Agent } from '../../src/web/common.js';
 import { Words, words } from '../../src/web/messages.js';
 import type { Summary } from '../../src/web/Loops.js';
 
-vi.mock('../../src/web/api.js', () => ({ api: { team: vi.fn() } }));
+vi.mock('../../src/web/api.js', () => ({ api: { team: vi.fn(), artifacts: vi.fn() } }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const me = { id: 'me', name: 'Ada', handle: 'ada', image: null };
 const kim = { id: 'kim', name: 'Kim', handle: 'kim', image: null };
@@ -47,6 +47,40 @@ async function input(label: string, value: string) {
   expect(field, label).toBeTruthy();
   await act(async () => { Object.getOwnPropertyDescriptor(field.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value')!.set!.call(field, value); field.dispatchEvent(new Event('input', { bubbles: true })); });
 }
+test('header search filters waiting, mine and archived loops independently of the member rail', async () => {
+  await mount();
+  const field = document.querySelector<HTMLInputElement>('#loop-actions .twui-header-search input')!;
+  await input('Search loops', 'missing');
+  expect(document.body.textContent).not.toContain(summary.title);
+  expect(document.body.textContent).toContain('Nothing matches');
+  await input('Search loops', ' PROPOSAL ');
+  expect(document.body.textContent).toContain(summary.title);
+  await click('Opened by me0');
+  await input('Search loops', 'kim');
+  expect(document.body.textContent).toContain(summary.title);
+  await click('Archived');
+  await input('Search archived items', 'missing');
+  expect(document.body.textContent).not.toContain(summary.title);
+  await act(async () => { field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  expect(field.value).toBe('');
+  expect(document.body.textContent).toContain(summary.title);
+});
+
+test('search finds older items past the first 100 and filters drafts by body', async () => {
+  const original = vi.mocked(api.team).getMockImplementation()!;
+  vi.mocked(api.team).mockImplementation(async (method, path, options) => {
+    if (path === 'teams/a/loops') return { counts: { waiting: 101 }, loops: options?.query?.offset === '100'
+      ? [{ ...summary, title: 'Old invoice' }] : Array.from({ length: 100 }, (_, i) => ({ ...summary, id: `first-${i}` })) };
+    if (path === 'teams/a/loop-drafts') return { drafts: [{ id: 'draft', title: 'Billing', body: 'Attach invoice', updatedAt: summary.updatedAt }] };
+    return original(method, path, options);
+  });
+  await mount();
+  await input('Search loops', 'Invoice');
+  expect(document.body.textContent).toContain('Old invoice');
+  expect(document.body.textContent).toContain('Billing');
+  expect(document.body.textContent).not.toContain(summary.title);
+});
+
 test('uses full tab counts including zero and shows the searchable people rail', async () => {
   await mount();
   expect(document.querySelector('#loop-actions button')?.textContent).toBe('New loop');
@@ -165,7 +199,7 @@ test('new loop stays unsent until its preview is explicitly confirmed', async ()
   await act(async () => checkbox.click()); await click('Done'); await click('Edit request details'); await click('Preview sending');
   expect(api.team).not.toHaveBeenCalledWith('POST', 'teams/a/loops', expect.anything());
   await click('Confirm and send');
-  expect(api.team).toHaveBeenCalledWith('POST', 'teams/a/loops', { body: { kind: 'ask', title: 'Please review this.', body: 'Please review this.', to: ['kim'], everyone: false, dueAt: null } });
+  expect(api.team).toHaveBeenCalledWith('POST', 'teams/a/loops', { body: { kind: 'ask', title: 'Please review this.', body: 'Please review this.', to: ['kim'], everyone: false, dueAt: null, refs: [] } });
 });
 
 /** Opens a home row by its title, which follows its owner's avatar. */
@@ -274,4 +308,36 @@ test('opens quoted versions and reply references inside the team, never via the 
   expect(cards[2].textContent).not.toContain('restricted');
   cards.forEach(card => card.click());
   expect(visit.mock.calls).toEqual([[subject], [{ type: 'artifact', id: 'report' }]]);
+});
+
+const quoted = { type: 'document' as const, id: 'doc', version: 2, quote: 'Decide by Friday', anchor: '{"offset":4}' };
+
+test('one picker adds links without replacing the selected passage through review and send', async () => {
+  vi.mocked(api.artifacts).mockImplementation(async (_, list) => ({ artifacts: list === 'mine' ? [] : [{ id: 'report', title: 'Quarterly review', owner: me, kind: 'html', sharing: 'team', updatedAt: summary.updatedAt, currentVersion: 1, via: 'team' as const }], counts: { mine: 0, shared: 1 }, next: null }));
+  await mount({ kind: 'new', subject: quoted, to: 'kim' });
+  await click('Add reference');
+  expect(document.querySelector('.twlp-picker')?.textContent).not.toContain('Operations guide');
+  await click('Quarterly review');
+  expect(document.querySelectorAll('.twlp-reference')).toHaveLength(2);
+  await input('Describe your request', 'Check the plan');
+  await click('Edit request details'); await click('Preview sending'); await click('Confirm and send');
+  expect(api.team).toHaveBeenCalledWith('POST', 'teams/a/loops', { body: expect.objectContaining({ subject: quoted, refs: ['artifact:report'] }) });
+});
+
+test('removing a mirrored draft source removes both copies without dropping other links', async () => {
+  const draft = { id: 'draft', title: 'Review', kind: 'ask', body: 'Check', to: [kim], subject: quoted, refs: ['document:doc', 'artifact:report'], unreadable: [], updatedAt: summary.updatedAt };
+  const original = vi.mocked(api.team).getMockImplementation()!;
+  vi.mocked(api.team).mockImplementation(async (...args) => {
+    if (args[1] === 'teams/a/loop-drafts') return { drafts: [draft] };
+    if (args[0] === 'PUT') return draft;
+    return original(...args);
+  });
+  await mount({ kind: 'draft', id: 'draft' });
+  expect(document.querySelectorAll('.twlp-reference')).toHaveLength(2);
+  await click('Remove');
+  expect(document.body.textContent).not.toContain(quoted.quote);
+  await click('Preview sending'); await click('Confirm and send');
+  const update = vi.mocked(api.team).mock.calls.find(([method]) => method === 'PUT')?.[2]?.body;
+  expect(update).toMatchObject({ refs: ['artifact:report'] });
+  expect(update).not.toHaveProperty('subject');
 });
