@@ -347,7 +347,8 @@ Otherwise it is a proposal, which an editor of the space accepts or declines in
 the console; until then the document is unchanged. The same tool's `create`
 starts a new document in a space and folders that exist, decided the same
 way: made at once, where the owner can undo it, or proposed for an editor to
-accept. DSH shows the change for approval before publication. Scheduled document creations and edits
+accept. DSH shows the change for approval before publication. That confirmation is still requested in
+Full access; only a foreground member's explicit answer approves it. Scheduled document creations and edits
 always go to review. On request the same tool renames or moves a document, restores an
 earlier version as the next one, which undoes a change and keeps every version,
 or archives it, where it can also bring one back; deleting
@@ -438,8 +439,8 @@ skill reads members, join requests, invitations, usage, budgets, models and the
 catalogue for you. Every change (deciding a join request, creating or revoking an
 invitation, removing a member, a budget, editing or deleting a model, recommending,
 withdrawing or restoring an item) is shown to you exactly as it will be sent, and
-happens only when you allow it; a session whose permission mode never asks cannot
-allow one. An invitation's link is shown once. Providers and their keys, passwords,
+happens only when you allow it. That confirmation is still requested in Full access;
+background and subagent sessions cannot approve it. An invitation's link is shown once. Providers and their keys, passwords,
 gateway keys, admin roles, the team's name and icon, and deleting the team stay in
 the web console.
 

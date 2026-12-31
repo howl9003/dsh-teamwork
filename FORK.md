@@ -50,6 +50,13 @@ Example:
     autoSync: true
 ```
 
+### Teamwork approvals under Full access
+
+Knowledge document changes and Teamwork admin changes still show the foreground member the exact change and ask
+for **Allow this once / Cancel** in DSH Full access sessions, even though DSH's own approval policy for Full access
+is `never`. Only a live foreground member session can approve; subagent sessions remain refused, and scheduled
+document writes remain proposals for an editor.
+
 ### Security posture notes
 
 - This fork does not add a hosted destination of its own. You must operate or trust the self-hosted Teamwork server you configure.

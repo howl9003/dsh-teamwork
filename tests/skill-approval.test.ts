@@ -36,6 +36,23 @@ describe('Teamwork document approval', () => {
     expect(q.detail).toContain(input.note);
     expect(q.detail.endsWith(input.content)).toBe(true);
   });
+  it('asks the foreground member for the same fresh approval under Full access (never policy)', async () => {
+    for (const policyValue of ['never', undefined] as const) {
+      const {run,ask,policy} = setup();
+      policy.mockReturnValue(policyValue);
+      expect(await run()).toBe(true);
+      expect(ask).toHaveBeenCalledTimes(1);
+      const [q] = ask.mock.calls[0]![0].questions;
+      expect(q.intent).toMatchObject({kind:'approval',approve:'Allow this once',reject:'Cancel'});
+    }
+  });
+  it('still refuses a subagent under Full access', async () => {
+    const {run,ask,policy,agent} = setup();
+    policy.mockReturnValue('never');
+    (agent.session.header as Record<string, unknown>).origin = 'subagent';
+    expect(await run()).toBe(false);
+    expect(ask).not.toHaveBeenCalled();
+  });
   it('requires a fresh, exact single selection, never a stale receipt, text, skip or generic allow', async () => {
     const {run,ask} = setup();
     expect(await run()).toBe(true);
@@ -54,16 +71,15 @@ describe('Teamwork document approval', () => {
       expect(await run()).toBe(false);
     }
   });
-  it('fails closed when unsupported, denied by policy, cancelled or not fully reviewable', async () => {
-    for (const variant of ['never','default-never','no-policy','no-ui','aborted','invalid','oversize']) {
+  it('fails closed when unsupported, missing policy, cancelled or not fully reviewable', async () => {
+    for (const variant of ['no-policy','no-ui','aborted','invalid','oversize','unsupported-policy']) {
       const {run,ask,policy,controller,services,input}=setup();
-      if (variant==='never') policy.mockReturnValue('never');
-      if (variant==='default-never') policy.mockReturnValue(undefined);
       if (variant==='no-policy') delete services.approval;
       if (variant==='no-ui') delete services.userQuestions;
       if (variant==='aborted') controller.abort();
       if (variant==='invalid') input.action='knowledge_create';
       if (variant==='oversize') input.content='x'.repeat(1<<20);
+      if (variant==='unsupported-policy') policy.mockReturnValue('unsupported');
       expect(await run()).toBe(false);
       expect(ask).not.toHaveBeenCalled();
     }
@@ -74,7 +90,7 @@ describe('Teamwork document approval', () => {
       ask.mockImplementationOnce(async request=>{
         if (variant==='throw') throw Error('provider disconnected');
         if (variant==='abort') controller.abort();
-        if (variant==='revoke') policy.mockReturnValue('never');
+        if (variant==='revoke') policy.mockReturnValue('unsupported');
         if (variant==='replace') live.mockReturnValue(undefined);
         if (variant==='mutate') input.content='not reviewed';
         return accept(request);

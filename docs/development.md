@@ -317,9 +317,9 @@ directly. Each change (deciding a join request, creating or revoking an
 invitation, removing a member, setting a budget against its revision, editing
 or deleting a model, recommending or clearing a version, withdrawing an item,
 restoring a version) runs only after `askSkillApproval` (`src/skill-approval.ts`)
-showed the member the exact request in DSH and they chose it; a session whose
-permission mode never asks, or a subagent, cannot approve, so the change is
-refused. A change runs at most once per task, action and target
+showed the member the exact request in DSH and they chose it; a foreground
+member can approve it even in Full access (`never` approval policy), while a
+subagent cannot approve, so the change is refused. A change runs at most once per task, action and target
 (`src/skill-receipts.ts`); an invitation's link is shown on its first run only.
 A model edit reads the model first and sends the version it read. Providers and
 their keys, passwords, gateway keys, admin roles, the team's name and icon and
